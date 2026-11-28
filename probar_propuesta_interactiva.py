@@ -24,6 +24,7 @@ from Motor_menu import (
     ModalidadMenu,
     MotorMenu,
     OpcionesMenuDeducidas,
+    OpcionesReemplazoEtiqueta,
     PataFlambeadaSeleccionada,
     PedidoBebidas,
     PlatoPrincipalSeleccionado,
@@ -36,6 +37,7 @@ from Motor_menu import (
     RecepcionSeleccionada,
     RespuestaCliente,
     RestriccionAlimentaria,
+    SolicitudCambioEtiqueta,
     SolicitudServicios,
 )
 
@@ -160,48 +162,93 @@ def ejecutar_prueba_interactiva(
     """Ejecuta el flujo completo en dos etapas e imprime el resultado final."""
     motor = preparar_motor_ejemplo(escenario=escenario)
     motor.run()
-    mostrar_propuesta_etapa1(motor)
+    while True:
+        mostrar_propuesta_etapa1(motor)
 
-    val_pres = _obtener(motor, EstadoValidacionPresupuestaria)
-    prop_final = _obtener(motor, PropuestaFinal)
-    if not prop_final or not (val_pres and val_pres[0].get("valido") is True):
-        print("\nNo hay una propuesta válida para confirmar (revisar disponibilidad o presupuesto).")
-        return motor
+        val_pres = _obtener(motor, EstadoValidacionPresupuestaria)
+        prop_final = _obtener(motor, PropuestaFinal)
+        if not prop_final or not (val_pres and val_pres[0].get("valido") is True):
+            print("\nNo hay una propuesta válida para confirmar (revisar disponibilidad o presupuesto).")
+            return motor
 
-    acepta = preguntar_aceptacion(input_fn=input_fn)
+        acepta = preguntar_aceptacion(input_fn=input_fn)
 
-    print("\n" + "=" * 68)
-    print("ETAPA 2 — CONFIRMACIÓN DE PRESUPUESTO Y CONTRATACIÓN")
-    print("=" * 68)
+        if acepta:
+            print("\n" + "=" * 68)
+            print("ETAPA 2 — CONFIRMACIÓN DE PRESUPUESTO Y CONTRATACIÓN")
+            print("=" * 68)
+            motor.declare(RespuestaCliente(acepta=True))
+            motor.run()
 
-    if acepta:
-        motor.declare(RespuestaCliente(acepta=True))
-        motor.run()
+            pf = _obtener(motor, PropuestaFinal)[0]
+            estados = _obtener(motor, EstadoProceso)
+            acciones = [e.get("accion_contratacion") for e in estados if "accion_contratacion" in e]
+            reservas = [e.get("fecha_reservada") for e in estados if "fecha_reservada" in e]
 
-        pf = _obtener(motor, PropuestaFinal)[0]
-        estados = _obtener(motor, EstadoProceso)
-        acciones = [e.get("accion_contratacion") for e in estados if "accion_contratacion" in e]
-        reservas = [e.get("fecha_reservada") for e in estados if "fecha_reservada" in e]
+            print("Propuesta ACEPTADA por el cliente.")
+            print(f"PropuestaFinal -> aceptada={pf.get('aceptada')} | total=${pf.get('presupuesto_total'):,.0f}")
+            if reservas:
+                print(f"Fecha reservada: {'Sí' if reservas[-1] else 'No'}")
+            for acc in acciones:
+                print(f"  - Acción de contratación: {acc}")
+            break
 
-        print("Propuesta ACEPTADA por el cliente.")
-        print(f"PropuestaFinal -> aceptada={pf.get('aceptada')} | total=${pf.get('presupuesto_total'):,.0f}")
-        if reservas:
-            print(f"Fecha reservada: {'Sí' if reservas[-1] else 'No'}")
-        for acc in acciones:
-            print(f"  - Acción de contratación: {acc}")
-    else:
+        # El cliente dijo que NO -> el motor pregunta qué etiqueta no le gusta y deduce opciones
         motor.declare(RespuestaCliente(acepta=False))
         motor.run()
 
-        pf = _obtener(motor, PropuestaFinal)[0]
-        estados = _obtener(motor, EstadoProceso)
-        rechazada = any(e.get("propuesta_rechazada") is True for e in estados)
-        acciones = [e.get("accion_contratacion") for e in estados if "accion_contratacion" in e]
+        print("\n" + "=" * 68)
+        print("ETAPA 2 — PROPUESTA RECHAZADA: AJUSTE POR ETIQUETA")
+        print("=" * 68)
 
-        print("Propuesta RECHAZADA por el cliente. No se confirmó presupuesto ni se reservó fecha.")
-        print(f"PropuestaFinal -> aceptada={pf.get('aceptada')} | propuesta_rechazada={rechazada}")
-        for acc in acciones:
-            print(f"  - Estado registrado: {acc}")
+        preg = _obtener(motor, OpcionesReemplazoEtiqueta)
+        if preg:
+            print(f"{preg[0].get('pregunta')}")
+            print(f"Etiquetas disponibles: {preg[0].get('opciones')}")
+            print(f"Restricciones cargadas: {preg[0].get('restricciones')}")
+
+        etiqueta = input_fn("Ingresá la etiqueta que querés cambiar (o Enter para salir sin confirmar): ").strip()
+        if not etiqueta:
+            pf = _obtener(motor, PropuestaFinal)[0]
+            print("Propuesta RECHAZADA por el cliente. No se confirmó presupuesto ni se reservó fecha.")
+            print(f"PropuestaFinal -> aceptada={pf.get('aceptada')}")
+            break
+
+        motor.declare(SolicitudCambioEtiqueta(etiqueta=etiqueta, opcion_elegida=""))
+        motor.run()
+
+        opcs_reemp = [o for o in _obtener(motor, OpcionesReemplazoEtiqueta) if o.get("etiqueta") != "pendiente"]
+        if not opcs_reemp or opcs_reemp[-1].get("etiqueta") == "invalida":
+            msg = opcs_reemp[-1].get("nota_adaptacion") if opcs_reemp else "Etiqueta inválida."
+            print(f"Aviso del motor: {msg}")
+            # Limpiar solicitud inválida para volver a preguntar
+            for s in _obtener(motor, SolicitudCambioEtiqueta):
+                motor.retract(s)
+            for o in _obtener(motor, OpcionesReemplazoEtiqueta):
+                if o.get("etiqueta") == "invalida":
+                    motor.retract(o)
+            continue
+
+        detalle_reemp = opcs_reemp[-1]
+        lista_opciones = [x.strip() for x in detalle_reemp.get("opciones", "").split(",") if x.strip()]
+        print(f"\n{detalle_reemp.get('pregunta')}")
+        print(f"Nota ({detalle_reemp.get('restricciones')}): {detalle_reemp.get('nota_adaptacion')}")
+        for idx, opc in enumerate(lista_opciones, start=1):
+            print(f"  {idx}. {opc}")
+
+        sel = input_fn("Elegí el número o nombre de la nueva opción (Enter para cancelar): ").strip()
+        if not sel:
+            print("Sin cambios aplicados. No se confirmó presupuesto ni se reservó fecha.")
+            break
+
+        if sel.isdigit() and 1 <= int(sel) <= len(lista_opciones):
+            opcion_elegida = lista_opciones[int(sel) - 1]
+        else:
+            opcion_elegida = sel
+
+        motor.declare(SolicitudCambioEtiqueta(etiqueta=etiqueta, opcion_elegida=opcion_elegida))
+        motor.run()
+        print(f"\nOpción actualizada para '{detalle_reemp.get('etiqueta')}': {opcion_elegida}")
 
     return motor
 

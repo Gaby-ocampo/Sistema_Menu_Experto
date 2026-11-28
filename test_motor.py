@@ -20,6 +20,7 @@ from Motor_menu import (
     ModalidadMenu,
     MotorMenu,
     OpcionesMenuDeducidas,
+    OpcionesReemplazoEtiqueta,
     PataFlambeadaSeleccionada,
     PedidoBebidas,
     PlatoPrincipalSeleccionado,
@@ -32,6 +33,7 @@ from Motor_menu import (
     RecepcionSeleccionada,
     RespuestaCliente,
     RestriccionAlimentaria,
+    SolicitudCambioEtiqueta,
     SolicitudServicios,
 )
 
@@ -237,6 +239,50 @@ class TestMotorMenu(unittest.TestCase):
         self.assertTrue(any(e.get("propuesta_rechazada") is True for e in estados_no))
         self.assertFalse(any(e.get("fecha_reservada") is True for e in estados_no))
         self.assertFalse(any("congelamiento de precio" in e.get("accion_contratacion", "") for e in estados_no))
+
+    def test_6_rechazo_pregunta_etiqueta_y_opciones_por_restriccion(self):
+        """Si el cliente dice NO, pregunta etiqueta, filtra por restricciones y aplica reemplazo."""
+        motor = MotorMenu()
+        motor.reset()
+        motor.declare(Evento(tipo="casamiento", fecha="2027-01-20", mes="enero", invitados=100))
+        motor.declare(DisponibilidadFecha(eventos_confirmados=0))
+        motor.declare(SolicitudServicios(servicio_comida=True, servicio_bebidas=True, servicio_completo=True))
+        motor.declare(ModalidadMenu(modalidad="unificado"))
+        motor.declare(RestriccionAlimentaria(tipo="celiaquia"))
+        motor.declare(RestriccionAlimentaria(tipo="lactosa"))
+        motor.declare(PedidoBebidas(modalidad="libre", preferencia="Con alcohol y vino"))
+        motor.declare(PresupuestoCliente(disponible=3_000_000))
+        motor.declare(CongelamientoPrecio(acordado=True, meses_anticipacion=2))
+        motor.declare(EstadoPago(estado="adelanto_realizado"))
+        motor.run()
+
+        # Cliente dice NO -> R33c + R33d preguntan que etiqueta no le gusto
+        motor.declare(RespuestaCliente(acepta=False))
+        motor.run()
+        preg = _obtener_hechos(motor, OpcionesReemplazoEtiqueta)
+        self.assertEqual(len(preg), 1)
+        self.assertEqual(preg[0].get("etiqueta"), "pendiente")
+        self.assertIn("plato_principal", preg[0].get("opciones"))
+
+        # Cliente indica "plato_principal" -> R33e ofrece opciones compatibles con celiaquia + lactosa
+        motor.declare(SolicitudCambioEtiqueta(etiqueta="plato_principal", opcion_elegida=""))
+        motor.run()
+        opcs = [o for o in _obtener_hechos(motor, OpcionesReemplazoEtiqueta) if o.get("etiqueta") == "plato_principal"]
+        self.assertEqual(len(opcs), 1)
+        texto_opcs = opcs[0].get("opciones")
+        self.assertIn("Pollo dorado con papas doradas", texto_opcs)
+        self.assertNotIn("Napolitana", texto_opcs)  # excluida por celiaquia + lactosa
+
+        # Cliente elige "Pollo dorado con papas doradas" -> R33f actualiza y luego acepta
+        motor.declare(SolicitudCambioEtiqueta(etiqueta="plato_principal", opcion_elegida="Pollo dorado con papas doradas"))
+        motor.run()
+        plato = _obtener_hechos(motor, PlatoPrincipalSeleccionado)[0]
+        self.assertIn("Pollo dorado con papas doradas", plato.get("descripcion"))
+
+        motor.declare(RespuestaCliente(acepta=True))
+        motor.run()
+        pf = _obtener_hechos(motor, PropuestaFinal)[0]
+        self.assertTrue(pf.get("aceptada"))
 
 
 if __name__ == "__main__":

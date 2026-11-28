@@ -191,6 +191,25 @@ class OpcionesMenuDeducidas(Fact):
     """
     pass
 
+class SolicitudCambioEtiqueta(Fact):
+    """
+    etiqueta: etiqueta o componente que el cliente desea cambiar
+    opcion_elegida: nueva opcion elegida (vacio si solo consulta alternativas)
+    """
+    pass
+
+class OpcionesReemplazoEtiqueta(Fact):
+    """
+    etiqueta: categoria normalizada del menu
+    etiqueta_solicitada: etiqueta ingresada originalmente
+    propuesta: cena_almuerzo | lunch
+    opciones: opciones filtradas/adaptadas segun restricciones cargadas
+    restricciones: restricciones activas consideradas
+    nota_adaptacion: aclaracion de compatibilidad o adaptacion
+    pregunta: mensaje/pregunta generada por el motor
+    """
+    pass
+
 class TipoEventoIdentificado(Fact):
     pass
 
@@ -1193,7 +1212,102 @@ class ReglasBebidas:
 
 print("Bloque ReglasBebidas cargado.")
 
-#Reglas de Contratacion + R33b, R33c y R40 a R42:
+#Reglas de Contratacion + R33b a R33f y R40 a R42:
+def _resolver_etiqueta_componente(etiqueta: str, propuesta: str) -> tuple[str, str] | None:
+    """Mapea la etiqueta indicada por el cliente a (componente_logico, categoria_csv)."""
+    norm = _normalizar_texto(etiqueta).replace("_", " ")
+    if not norm:
+        return None
+    if "recep" in norm:
+        return ("recepcion", "recepcion")
+    if "entrada" in norm:
+        return ("entrada", "lunch" if propuesta == "lunch" else "entrada")
+    if "plato" in norm or "principal" in norm or norm == "lunch":
+        return ("plato_principal", "lunch" if propuesta == "lunch" else "plato_principal")
+    if "postre" in norm:
+        return ("postre", "postre")
+    if "bebida" in norm:
+        return ("bebida", "bebida")
+    if "mesa" in norm or "dulce" in norm or "masa" in norm:
+        return ("mesa_dulce", "final_de_fiesta" if propuesta == "lunch" else "mitad_de_fiesta")
+    if "pata" in norm or "flambeada" in norm:
+        return ("pata_flambeada", "final_de_fiesta" if propuesta == "lunch" else "mitad_de_fiesta")
+    if "mitad" in norm or "final" in norm:
+        return ("mesa_dulce", "final_de_fiesta" if propuesta == "lunch" else "mitad_de_fiesta")
+    return None
+
+
+def _etiquetas_disponibles(propuesta: str) -> list[str]:
+    if propuesta == "lunch":
+        return ["recepcion", "entrada", "plato_principal", "postre", "mesa_dulce", "pata_flambeada", "bebida"]
+    return ["recepcion", "entrada", "plato_principal", "postre", "mesa_dulce", "pata_flambeada", "bebida"]
+
+
+def _filtrar_opciones_por_restricciones(
+    items: list[dict],
+    cat_csv: str,
+    restricciones: set[str],
+    tipo_evento: str,
+) -> tuple[list[dict], str]:
+    """Filtra o adapta las opciones de menu_catering.csv segun las restricciones activas."""
+    candidatos = list(items)
+    if cat_csv == "bebida" and tipo_evento in EVENTOS_SIN_ALCOHOL:
+        candidatos = [
+            it for it in candidatos
+            if _normalizar_texto(it.get("nombre", "")) not in BEBIDAS_ALCOHOLICAS
+        ]
+
+    if not restricciones or cat_csv == "bebida":
+        nota = "Sin restricciones alimentarias cargadas." if not restricciones else "Bebidas compatibles con restricciones cargadas."
+        if cat_csv == "bebida" and tipo_evento in EVENTOS_SIN_ALCOHOL:
+            nota += " Se excluyen bebidas alcohólicas por tipo de evento."
+        return candidatos, nota
+
+    incompatibles_por_rest = {
+        "vegana": (
+            "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa",
+            "napolitana", "queso", "crema", "flan", "budin", "casata", "tiramisu",
+            "mousse", "trifle", "masas", "mesa dulce", "helado", "canasta de chocolate",
+        ),
+        "vegetariana": (
+            "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa", "napolitana",
+        ),
+        "celiaquia": (
+            "empanada", "pizzeta", "sandwich", "arrollad", "canasta", "bolsito",
+            "napolitana", "masas", "budin", "trifle", "hamburguesa",
+        ),
+        "lactosa": (
+            "queso", "crema", "napolitana", "casata", "trifle", "canasta de chocolate",
+            "helado", "tiramisu", "mousse", "flan", "budin", "masas", "mesa dulce",
+        ),
+    }
+
+    aptas = []
+    adaptables = []
+    etiqueta_rest = ", ".join(sorted(restricciones))
+    for it in candidatos:
+        nombre_norm = _normalizar_texto(it.get("nombre", ""))
+        if "otros a eleccion" in nombre_norm:
+            continue
+        es_incomp = any(
+            any(kw in nombre_norm for kw in incompatibles_por_rest.get(r, ()))
+            for r in restricciones
+        )
+        if es_incomp:
+            adaptables.append({**it, "nombre": f"{it['nombre']} (versión adaptada: {etiqueta_rest})"})
+        else:
+            aptas.append(it)
+
+    otros = [it for it in candidatos if "otros a eleccion" in _normalizar_texto(it.get("nombre", ""))]
+    if aptas:
+        resultado = aptas + otros
+        nota = f"Opciones filtradas compatibles con: {etiqueta_rest}."
+    else:
+        resultado = adaptables + (otros or [{"propuesta": "", "categoria": cat_csv, "nombre": f"Menú especial ({etiqueta_rest})", "precio_plato": None}])
+        nota = f"Las opciones base requieren preparación especial para: {etiqueta_rest}."
+    return resultado, nota
+
+
 class ReglasContratacion:
 
     # R33b: Registrar aceptación del cliente sobre la propuesta presentada y validada
@@ -1218,8 +1332,163 @@ class ReglasContratacion:
             propuesta_aceptada=False,
             propuesta_rechazada=True,
             fecha_reservada=False,
-            accion_contratacion="propuesta rechazada por el cliente: pendiente de reajuste de menu o presupuesto",
+            esperando_etiqueta_rechazo=True,
+            accion_contratacion="propuesta rechazada por el cliente: consultar qué etiqueta no le gusta y ofrecer alternativas según restricciones",
         ))
+
+    # R33d: Si el cliente dijo que NO y aun no indico etiqueta, preguntar cual etiqueta no le gusta
+    @Rule(
+        EstadoProceso(propuesta_rechazada=True),
+        PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
+        NOT(SolicitudCambioEtiqueta()),
+        NOT(OpcionesReemplazoEtiqueta()),
+        salience=5,
+    )
+    def R33d_preguntar_etiqueta_no_gustada(self, propuesta):
+        restricciones = sorted({
+            f.get("tipo") for f in self.facts.values()
+            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
+        })
+        etiquetas = _etiquetas_disponibles(propuesta)
+        self.declare(OpcionesReemplazoEtiqueta(
+            etiqueta="pendiente",
+            etiqueta_solicitada="pendiente",
+            propuesta=propuesta,
+            opciones=", ".join(etiquetas),
+            restricciones=", ".join(restricciones) if restricciones else "ninguna",
+            nota_adaptacion="Indique la etiqueta que desea modificar para filtrar opciones según sus restricciones.",
+            pregunta="¿Cuál es la etiqueta de la propuesta que no le gustó?",
+        ))
+
+    # R33e: Cuando indica la etiqueta que no le gusta, deducir opciones segun restricciones cargadas
+    @Rule(
+        EstadoProceso(propuesta_rechazada=True),
+        PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
+        Evento(tipo=MATCH.tipo_evento),
+        SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=""),
+        NOT(OpcionesReemplazoEtiqueta(etiqueta_solicitada=MATCH.etiq)),
+        salience=10,
+    )
+    def R33e_ofrecer_opciones_por_etiqueta(self, propuesta, tipo_evento, etiq):
+        # Retractar pregunta pendiente previa si existe
+        for fact in list(self.facts.values()):
+            if isinstance(fact, OpcionesReemplazoEtiqueta) and fact.get("etiqueta") == "pendiente":
+                self.retract(fact)
+
+        restricciones = {
+            f.get("tipo") for f in self.facts.values()
+            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
+        }
+        rest_txt = ", ".join(sorted(restricciones)) if restricciones else "ninguna"
+
+        resuelto = _resolver_etiqueta_componente(etiq, propuesta)
+        if not resuelto:
+            self.declare(OpcionesReemplazoEtiqueta(
+                etiqueta="invalida",
+                etiqueta_solicitada=etiq,
+                propuesta=propuesta,
+                opciones=", ".join(_etiquetas_disponibles(propuesta)),
+                restricciones=rest_txt,
+                nota_adaptacion="Etiqueta no reconocida. Elija una de las etiquetas válidas listadas.",
+                pregunta=f"No se reconoció '{etiq}'. ¿Qué etiqueta desea cambiar?",
+            ))
+            return
+
+        comp_logico, cat_csv = resuelto
+        items_cat = [
+            dict(f) for f in self.facts.values()
+            if isinstance(f, CatalogoMenuItem)
+            and f.get("propuesta") == propuesta
+            and f.get("categoria") == cat_csv
+        ]
+        if comp_logico == "mesa_dulce":
+            items_cat = [it for it in items_cat if "pata" not in _normalizar_texto(it.get("nombre", ""))]
+        elif comp_logico == "pata_flambeada":
+            items_cat = [it for it in items_cat if "pata" in _normalizar_texto(it.get("nombre", ""))]
+
+        filtrados, nota = _filtrar_opciones_por_restricciones(items_cat, cat_csv, restricciones, tipo_evento)
+        nombres = [it["nombre"] for it in filtrados]
+        self.declare(OpcionesReemplazoEtiqueta(
+            etiqueta=comp_logico,
+            etiqueta_solicitada=etiq,
+            propuesta=propuesta,
+            opciones=", ".join(nombres),
+            restricciones=rest_txt,
+            nota_adaptacion=nota,
+            pregunta=f"Elija una nueva opción para '{comp_logico}' (restricciones: {rest_txt}):",
+        ))
+
+    # R33f: Aplicar el reemplazo elegido, recalcular costos si aplica y habilitar nueva evaluacion
+    @Rule(
+        AS.est_rech << EstadoProceso(propuesta_rechazada=True),
+        AS.resp << RespuestaCliente(acepta=False),
+        AS.sol << SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=MATCH.elegida),
+        PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
+        Evento(invitados=MATCH.invitados),
+        TEST(lambda elegida: bool(elegida and str(elegida).strip())),
+        salience=15,
+    )
+    def R33f_aplicar_reemplazo_etiqueta(self, est_rech, resp, sol, etiq, elegida, propuesta, invitados):
+        resuelto = _resolver_etiqueta_componente(etiq, propuesta)
+        opcion = str(elegida).strip()
+        if resuelto:
+            comp_logico, cat_csv = resuelto
+            mapa_clases = {
+                "recepcion": (RecepcionSeleccionada, 2000),
+                "entrada": (EntradaSeleccionada, 2500),
+                "plato_principal": (PlatoPrincipalSeleccionado, 4500),
+                "postre": (PostreSeleccionado, 1500),
+                "mesa_dulce": (MesaDulceSeleccionada, 1500),
+                "pata_flambeada": (PataFlambeadaSeleccionada, 1500),
+            }
+
+            if comp_logico == "bebida":
+                for f in list(self.facts.values()):
+                    if isinstance(f, BebidasSeleccionadas) and str(f.get("detalle", "")).startswith("Opciones"):
+                        self.modify(f, detalle=f"Bebida elegida por el cliente ({propuesta}): {opcion}")
+            elif comp_logico in mapa_clases:
+                cls_fact, default_unit = mapa_clases[comp_logico]
+                item_csv = next(
+                    (
+                        dict(f) for f in self.facts.values()
+                        if isinstance(f, CatalogoMenuItem)
+                        and f.get("propuesta") == propuesta
+                        and f.get("categoria") == cat_csv
+                        and _normalizar_texto(f.get("nombre", "")) in _normalizar_texto(opcion)
+                    ),
+                    None,
+                )
+                precio = item_csv.get("precio_plato") if item_csv else None
+                unitario = float(precio) if (not isinstance(precio, bool) and isinstance(precio, (int, float)) and precio > 0) else default_unit
+                nuevo_costo = unitario * invitados
+
+                hecho_comp = next((f for f in self.facts.values() if isinstance(f, cls_fact)), None)
+                if hecho_comp is not None:
+                    costo_anterior = float(hecho_comp.get("costo") or 0)
+                    delta = nuevo_costo - costo_anterior
+                    self.modify(hecho_comp, descripcion=f"{opcion} (elegido por el cliente)", costo=nuevo_costo)
+                    if delta != 0:
+                        for f in list(self.facts.values()):
+                            if isinstance(f, CostoTotalComida):
+                                self.modify(f, importe=float(f.get("importe") or 0) + delta)
+                            elif isinstance(f, PresupuestoTotalEstimado):
+                                self.modify(f, importe=float(f.get("importe") or 0) + delta)
+                            elif isinstance(f, PropuestaFinal):
+                                total_nuevo = float(f.get("presupuesto_total") or 0) + delta
+                                c_beb = float(f.get("presupuesto_bebidas") or 0)
+                                self.modify(f, presupuesto_menu=total_nuevo - c_beb, presupuesto_total=total_nuevo)
+
+            self.declare(AjustePresupuestario(
+                modificaciones=f"Cliente reemplazó '{comp_logico}' por: {opcion}"
+            ))
+
+        # Limpiar rechazo y solicitudes previas para permitir re-evaluacion (Etapa 2)
+        for fact in list(self.facts.values()):
+            if isinstance(fact, OpcionesReemplazoEtiqueta):
+                self.retract(fact)
+        self.retract(sol)
+        self.retract(resp)
+        self.retract(est_rech)
 
     # R40: Congelamiento de precio (requiere propuesta aceptada + presupuesto valido + 1 mes de anticipación)
     @Rule(
