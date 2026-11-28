@@ -1384,10 +1384,8 @@ class ReglasContratacion:
     @Rule(
         EstadoProceso(propuesta_rechazada=True),
         PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
-        SolicitudCambioEtiqueta(
-            etiqueta=MATCH.etiq & TEST(lambda e: "bebida" in _normalizar_texto(e)),
-            opcion_elegida="",
-        ),
+        SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=""),
+        TEST(lambda etiq: "bebida" in _normalizar_texto(etiq)),
         NOT(OpcionesReemplazoEtiqueta(etiqueta_solicitada=MATCH.etiq)),
         salience=12,
     )
@@ -1416,10 +1414,8 @@ class ReglasContratacion:
     @Rule(
         EstadoProceso(propuesta_rechazada=True),
         PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
-        SolicitudCambioEtiqueta(
-            etiqueta=MATCH.etiq & TEST(lambda e: "bebida" not in _normalizar_texto(e)),
-            opcion_elegida="",
-        ),
+        SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=""),
+        TEST(lambda etiq: "bebida" not in _normalizar_texto(etiq)),
         NOT(OpcionesReemplazoEtiqueta(etiqueta_solicitada=MATCH.etiq)),
         salience=10,
     )
@@ -1470,10 +1466,8 @@ class ReglasContratacion:
     @Rule(
         AS.est_rech << EstadoProceso(propuesta_rechazada=True),
         AS.resp << RespuestaCliente(acepta=False),
-        AS.sol << SolicitudCambioEtiqueta(
-            etiqueta=MATCH.etiq,
-            opcion_elegida=MATCH.elegida & TEST(lambda e: bool(e and str(e).strip())),
-        ),
+        AS.sol << SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=MATCH.elegida),
+        TEST(lambda elegida: bool(elegida and str(elegida).strip())),
         PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
         Evento(invitados=MATCH.invitados),
         salience=15,
