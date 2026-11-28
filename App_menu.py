@@ -1,7 +1,7 @@
 import sys
 from datetime import datetime
 from PySide6.QtCore import Qt, QTimer, QPointF
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -57,6 +57,7 @@ from Motor_menu import (
     ModalidadServicioBebidas,
     ModificacionContratacion,
     MotorMenu,
+    OpcionesMenuDeducidas,
     PataFlambeadaSeleccionada,
     PedidoBebidas,
     PlatoPrincipalSeleccionado,
@@ -64,6 +65,7 @@ from Motor_menu import (
     PreferenciasGastronomicas,
     PresupuestoCliente,
     PresupuestoTotalEstimado,
+    PropuestaCateringSeleccionada,
     PropuestaFinal,
     RecepcionSeleccionada,
     RespuestaCliente,
@@ -75,6 +77,42 @@ from Motor_menu import (
 )
 
 
+def _aplicar_tema_blanco_estatico(app: QApplication | None = None):
+    """Fuerza paleta clara y fondo blanco estático sin importar el tema de Windows."""
+    instancia = app or QApplication.instance()
+    if instancia is None:
+        return
+    instancia.setStyle("Fusion")
+    instancia.styleHints().setColorScheme(Qt.ColorScheme.Light)
+
+    paleta = QPalette()
+    blanco = QColor("#ffffff")
+    texto = QColor("#0f172a")
+    superficie = QColor("#f8fafc")
+    boton = QColor("#f1f5f9")
+    borde = QColor("#cbd5e1")
+    acento = QColor("#2563eb")
+    deshabilitado = QColor("#94a3b8")
+
+    paleta.setColor(QPalette.ColorRole.Window, blanco)
+    paleta.setColor(QPalette.ColorRole.WindowText, texto)
+    paleta.setColor(QPalette.ColorRole.Base, blanco)
+    paleta.setColor(QPalette.ColorRole.AlternateBase, superficie)
+    paleta.setColor(QPalette.ColorRole.ToolTipBase, blanco)
+    paleta.setColor(QPalette.ColorRole.ToolTipText, texto)
+    paleta.setColor(QPalette.ColorRole.Text, texto)
+    paleta.setColor(QPalette.ColorRole.Button, boton)
+    paleta.setColor(QPalette.ColorRole.ButtonText, texto)
+    paleta.setColor(QPalette.ColorRole.BrightText, blanco)
+    paleta.setColor(QPalette.ColorRole.Highlight, acento)
+    paleta.setColor(QPalette.ColorRole.HighlightedText, blanco)
+    paleta.setColor(QPalette.ColorRole.Mid, borde)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, deshabilitado)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, deshabilitado)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, deshabilitado)
+    instancia.setPalette(paleta)
+
+
 class _CanvasArbol(QGraphicsView):
     def __init__(self, scene: QGraphicsScene, parent=None):
         super().__init__(scene, parent)
@@ -82,7 +120,7 @@ class _CanvasArbol(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self.setBackgroundBrush(QBrush(QColor("#f8fafc")))
+        self.setBackgroundBrush(QBrush(QColor("#ffffff")))
 
     def wheelEvent(self, event):
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
@@ -230,6 +268,10 @@ class VistaArbolDecisiones(QWidget):
         inf_ev = obtener(InferenciaEvento)
         if inf_ev:
             col1.append(("inferencia_evento", "InferenciaEvento", f"cat: {inf_ev[0].get('categoria_predominante')}", "intermedio", str(dict(inf_ev[0]))))
+
+        prop_cat = obtener(PropuestaCateringSeleccionada)
+        if prop_cat:
+            col1.append(("propuesta_catering", "PropuestaCatering", f"{prop_cat[0].get('propuesta')}", "intermedio", str(dict(prop_cat[0]))))
 
         temp = obtener(TemporadaClimatica)
         if temp:
@@ -387,10 +429,14 @@ class VistaArbolDecisiones(QWidget):
             ("tipo_evento", "inferencia_evento"),
             ("tipo_evento", "bebidas_sel"),
             ("inferencia_evento", "criterios"),
+            ("inferencia_evento", "propuesta_catering"),
             ("inferencia_evento", "componentes_menu"),
+            ("propuesta_catering", "componentes_menu"),
+            ("propuesta_catering", "bebidas_sel"),
             ("temporada", "criterios"),
             ("modalidad_menu", "criterios"),
             ("preferencias", "criterios"),
+            ("preferencias", "propuesta_catering"),
             ("preferencias", "componentes_menu"),
             ("restricciones", "alternativas"),
             ("pedido_bebidas", "mod_bebidas"),
@@ -458,12 +504,19 @@ class VentanaSistemaExperto(QMainWindow):
         self.cargar_caso_base()
 
     def _aplicar_estilos_accesibles(self):
+        _aplicar_tema_blanco_estatico()
         self.setStyleSheet("""
-            QWidget {
+            QMainWindow, QWidget {
+                background-color: #ffffff;
+                color: #0f172a;
                 font-family: "Segoe UI";
                 font-size: 14px;
             }
+            QScrollArea, QStackedWidget, QSplitter {
+                background-color: #ffffff;
+            }
             QGroupBox {
+                background-color: #ffffff;
                 font-size: 15px;
                 font-weight: bold;
                 border: 1px solid #cbd5e1;
@@ -476,11 +529,26 @@ class VentanaSistemaExperto(QMainWindow):
                 left: 12px;
                 padding: 0 6px;
                 color: #1e293b;
+                background-color: #ffffff;
+            }
+            QLabel, QCheckBox {
+                background-color: transparent;
+                color: #0f172a;
             }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+                background-color: #ffffff;
+                color: #0f172a;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
                 min-height: 30px;
                 padding: 3px 8px;
                 font-size: 14px;
+            }
+            QComboBox QAbstractItemView {
+                background-color: #ffffff;
+                color: #0f172a;
+                selection-background-color: #2563eb;
+                selection-color: #ffffff;
             }
             QCheckBox {
                 spacing: 8px;
@@ -488,16 +556,47 @@ class VentanaSistemaExperto(QMainWindow):
                 font-size: 14px;
             }
             QPushButton {
+                background-color: #f1f5f9;
+                color: #0f172a;
+                border: 1px solid #cbd5e1;
+                border-radius: 5px;
                 min-height: 32px;
                 padding: 6px 14px;
                 font-size: 14px;
             }
+            QPushButton:hover {
+                background-color: #e2e8f0;
+            }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                color: #94a3b8;
+                border-color: #e2e8f0;
+            }
+            QTabWidget::pane {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
+            }
             QTabBar::tab {
+                background-color: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
                 font-size: 14px;
                 font-weight: bold;
                 padding: 8px 16px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:selected {
+                background-color: #ffffff;
+                color: #0f172a;
             }
             QTextEdit {
+                background-color: #ffffff;
+                color: #0f172a;
+                border: none;
                 font-family: "Consolas", "Segoe UI";
                 font-size: 14px;
                 line-height: 1.4;
@@ -751,12 +850,12 @@ class VentanaSistemaExperto(QMainWindow):
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #0284c7; color: white; border-radius: 5px;"
         )
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #0284c7; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #0284c7; border-radius: 4px; }")
         QTimer.singleShot(280, self._completar_inferencia_animada)
 
     def _completar_inferencia_animada(self):
         self.ejecutar_inferencia()
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #16a34a; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #16a34a; border-radius: 4px; }")
         self.btn_evaluar.setText("✓ Inferencia actualizada")
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #15803d; color: white; border-radius: 5px;"
@@ -963,6 +1062,17 @@ class VentanaSistemaExperto(QMainWindow):
             lineas.append("- " + ", ".join(s.get("nombre") for s in servicios))
             lineas.append("")
 
+        prop_catering = obtener(PropuestaCateringSeleccionada)
+        opcs_deducidas = obtener(OpcionesMenuDeducidas)
+        if prop_catering or opcs_deducidas:
+            lineas.append("OPCIONES DEDUCIDAS (menu_catering.csv)")
+            if prop_catering:
+                pc = prop_catering[0]
+                lineas.append(f"- Propuesta seleccionada: {pc.get('propuesta')} ({pc.get('motivo')})")
+            for o in opcs_deducidas:
+                lineas.append(f"- {o.get('categoria')}: Recomendada -> {o.get('recomendada')} | Opciones: {o.get('opciones')}")
+            lineas.append("")
+
         lineas.append("COMPONENTES DEL MENÚ")
         for etiqueta, clase in [
             ("Recepción", RecepcionSeleccionada),
@@ -1058,19 +1168,64 @@ class VentanaSistemaExperto(QMainWindow):
         self.vista_arbol.actualizar_arbol(hechos)
 
     def _mostrar_hechos_debug(self, hechos):
-        texto_hechos = "\n".join(f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos))
+        hechos_dinamicos = [h for h in hechos if type(h).__name__ != "CatalogoMenuItem"]
+        hechos_catalogo = [h for h in hechos if type(h).__name__ == "CatalogoMenuItem"]
+        lineas_dbg = [f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos_dinamicos)]
+        if hechos_catalogo:
+            lineas_dbg.append("")
+            lineas_dbg.append(f"--- Catálogo menu_catering.csv ({len(hechos_catalogo)} ítems activos) ---")
+            for idx, h in enumerate(hechos_catalogo):
+                lineas_dbg.append(f"[cat:{idx}] {dict(h)}")
+        texto_hechos = "\n".join(lineas_dbg)
         self.txt_hechos.clear()
         self.txt_hechos.setPlainText(texto_hechos)
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    _aplicar_tema_blanco_estatico(app)
     ventana = VentanaSistemaExperto()
     ventana.show()
     sys.exit(app.exec())
 
 
 
+def _aplicar_tema_blanco_estatico(app: QApplication | None = None):
+    """Fuerza paleta clara y fondo blanco estático sin importar el tema de Windows."""
+    instancia = app or QApplication.instance()
+    if instancia is None:
+        return
+    instancia.setStyle("Fusion")
+    instancia.styleHints().setColorScheme(Qt.ColorScheme.Light)
+
+    paleta = QPalette()
+    blanco = QColor("#ffffff")
+    texto = QColor("#0f172a")
+    superficie = QColor("#f8fafc")
+    boton = QColor("#f1f5f9")
+    borde = QColor("#cbd5e1")
+    acento = QColor("#2563eb")
+    deshabilitado = QColor("#94a3b8")
+
+    paleta.setColor(QPalette.ColorRole.Window, blanco)
+    paleta.setColor(QPalette.ColorRole.WindowText, texto)
+    paleta.setColor(QPalette.ColorRole.Base, blanco)
+    paleta.setColor(QPalette.ColorRole.AlternateBase, superficie)
+    paleta.setColor(QPalette.ColorRole.ToolTipBase, blanco)
+    paleta.setColor(QPalette.ColorRole.ToolTipText, texto)
+    paleta.setColor(QPalette.ColorRole.Text, texto)
+    paleta.setColor(QPalette.ColorRole.Button, boton)
+    paleta.setColor(QPalette.ColorRole.ButtonText, texto)
+    paleta.setColor(QPalette.ColorRole.BrightText, blanco)
+    paleta.setColor(QPalette.ColorRole.Highlight, acento)
+    paleta.setColor(QPalette.ColorRole.HighlightedText, blanco)
+    paleta.setColor(QPalette.ColorRole.Mid, borde)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, deshabilitado)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, deshabilitado)
+    paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, deshabilitado)
+    instancia.setPalette(paleta)
+
+
 class _CanvasArbol(QGraphicsView):
     def __init__(self, scene: QGraphicsScene, parent=None):
         super().__init__(scene, parent)
@@ -1078,7 +1233,7 @@ class _CanvasArbol(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self.setBackgroundBrush(QBrush(QColor("#f8fafc")))
+        self.setBackgroundBrush(QBrush(QColor("#ffffff")))
 
     def wheelEvent(self, event):
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
@@ -1226,6 +1381,10 @@ class VistaArbolDecisiones(QWidget):
         inf_ev = obtener(InferenciaEvento)
         if inf_ev:
             col1.append(("inferencia_evento", "InferenciaEvento", f"cat: {inf_ev[0].get('categoria_predominante')}", "intermedio", str(dict(inf_ev[0]))))
+
+        prop_cat = obtener(PropuestaCateringSeleccionada)
+        if prop_cat:
+            col1.append(("propuesta_catering", "PropuestaCatering", f"{prop_cat[0].get('propuesta')}", "intermedio", str(dict(prop_cat[0]))))
 
         temp = obtener(TemporadaClimatica)
         if temp:
@@ -1383,10 +1542,14 @@ class VistaArbolDecisiones(QWidget):
             ("tipo_evento", "inferencia_evento"),
             ("tipo_evento", "bebidas_sel"),
             ("inferencia_evento", "criterios"),
+            ("inferencia_evento", "propuesta_catering"),
             ("inferencia_evento", "componentes_menu"),
+            ("propuesta_catering", "componentes_menu"),
+            ("propuesta_catering", "bebidas_sel"),
             ("temporada", "criterios"),
             ("modalidad_menu", "criterios"),
             ("preferencias", "criterios"),
+            ("preferencias", "propuesta_catering"),
             ("preferencias", "componentes_menu"),
             ("restricciones", "alternativas"),
             ("pedido_bebidas", "mod_bebidas"),
@@ -1454,12 +1617,19 @@ class VentanaSistemaExperto(QMainWindow):
         self.cargar_caso_base()
 
     def _aplicar_estilos_accesibles(self):
+        _aplicar_tema_blanco_estatico()
         self.setStyleSheet("""
-            QWidget {
+            QMainWindow, QWidget {
+                background-color: #ffffff;
+                color: #0f172a;
                 font-family: "Segoe UI";
                 font-size: 14px;
             }
+            QScrollArea, QStackedWidget, QSplitter {
+                background-color: #ffffff;
+            }
             QGroupBox {
+                background-color: #ffffff;
                 font-size: 15px;
                 font-weight: bold;
                 border: 1px solid #cbd5e1;
@@ -1472,11 +1642,26 @@ class VentanaSistemaExperto(QMainWindow):
                 left: 12px;
                 padding: 0 6px;
                 color: #1e293b;
+                background-color: #ffffff;
+            }
+            QLabel, QCheckBox {
+                background-color: transparent;
+                color: #0f172a;
             }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+                background-color: #ffffff;
+                color: #0f172a;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
                 min-height: 30px;
                 padding: 3px 8px;
                 font-size: 14px;
+            }
+            QComboBox QAbstractItemView {
+                background-color: #ffffff;
+                color: #0f172a;
+                selection-background-color: #2563eb;
+                selection-color: #ffffff;
             }
             QCheckBox {
                 spacing: 8px;
@@ -1484,16 +1669,47 @@ class VentanaSistemaExperto(QMainWindow):
                 font-size: 14px;
             }
             QPushButton {
+                background-color: #f1f5f9;
+                color: #0f172a;
+                border: 1px solid #cbd5e1;
+                border-radius: 5px;
                 min-height: 32px;
                 padding: 6px 14px;
                 font-size: 14px;
             }
+            QPushButton:hover {
+                background-color: #e2e8f0;
+            }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                color: #94a3b8;
+                border-color: #e2e8f0;
+            }
+            QTabWidget::pane {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
+            }
             QTabBar::tab {
+                background-color: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
                 font-size: 14px;
                 font-weight: bold;
                 padding: 8px 16px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:selected {
+                background-color: #ffffff;
+                color: #0f172a;
             }
             QTextEdit {
+                background-color: #ffffff;
+                color: #0f172a;
+                border: none;
                 font-family: "Consolas", "Segoe UI";
                 font-size: 14px;
                 line-height: 1.4;
@@ -1747,12 +1963,12 @@ class VentanaSistemaExperto(QMainWindow):
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #0284c7; color: white; border-radius: 5px;"
         )
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #0284c7; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #0284c7; border-radius: 4px; }")
         QTimer.singleShot(280, self._completar_inferencia_animada)
 
     def _completar_inferencia_animada(self):
         self.ejecutar_inferencia()
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #16a34a; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #16a34a; border-radius: 4px; }")
         self.btn_evaluar.setText("✓ Inferencia actualizada")
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #15803d; color: white; border-radius: 5px;"
@@ -1959,6 +2175,17 @@ class VentanaSistemaExperto(QMainWindow):
             lineas.append("- " + ", ".join(s.get("nombre") for s in servicios))
             lineas.append("")
 
+        prop_catering = obtener(PropuestaCateringSeleccionada)
+        opcs_deducidas = obtener(OpcionesMenuDeducidas)
+        if prop_catering or opcs_deducidas:
+            lineas.append("OPCIONES DEDUCIDAS (menu_catering.csv)")
+            if prop_catering:
+                pc = prop_catering[0]
+                lineas.append(f"- Propuesta seleccionada: {pc.get('propuesta')} ({pc.get('motivo')})")
+            for o in opcs_deducidas:
+                lineas.append(f"- {o.get('categoria')}: Recomendada -> {o.get('recomendada')} | Opciones: {o.get('opciones')}")
+            lineas.append("")
+
         lineas.append("COMPONENTES DEL MENÚ")
         for etiqueta, clase in [
             ("Recepción", RecepcionSeleccionada),
@@ -2054,13 +2281,22 @@ class VentanaSistemaExperto(QMainWindow):
         self.vista_arbol.actualizar_arbol(hechos)
 
     def _mostrar_hechos_debug(self, hechos):
-        texto_hechos = "\n".join(f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos))
+        hechos_dinamicos = [h for h in hechos if type(h).__name__ != "CatalogoMenuItem"]
+        hechos_catalogo = [h for h in hechos if type(h).__name__ == "CatalogoMenuItem"]
+        lineas_dbg = [f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos_dinamicos)]
+        if hechos_catalogo:
+            lineas_dbg.append("")
+            lineas_dbg.append(f"--- Catálogo menu_catering.csv ({len(hechos_catalogo)} ítems activos) ---")
+            for idx, h in enumerate(hechos_catalogo):
+                lineas_dbg.append(f"[cat:{idx}] {dict(h)}")
+        texto_hechos = "\n".join(lineas_dbg)
         self.txt_hechos.clear()
         self.txt_hechos.setPlainText(texto_hechos)
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    _aplicar_tema_blanco_estatico(app)
     ventana = VentanaSistemaExperto()
     ventana.show()
     sys.exit(app.exec())
