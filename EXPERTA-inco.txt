@@ -12,3 +12,5 @@ python -c "import collections, collections.abc; [setattr(collections, a, getattr
 
 DESCARAR LIBRERIAS PARA LA INTERFACE
 python -m pip install PySide6
+
+archivos de descargas para la instalacion de experta
