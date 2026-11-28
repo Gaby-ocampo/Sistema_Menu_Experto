@@ -1,5 +1,7 @@
 import sys
-from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, Qt, QTimer
+from datetime import datetime
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -7,7 +9,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGraphicsOpacityEffect,
     QGraphicsPathItem,
     QGraphicsRectItem,
     QGraphicsScene,
@@ -575,11 +576,13 @@ class VentanaSistemaExperto(QMainWindow):
             "cumple_infantil",
         ])
         self.txt_fecha = QLineEdit("2027-07-15")
-        self.cmb_mes = QComboBox()
-        self.cmb_mes.addItems([
-            "enero", "febrero", "marzo", "abril", "mayo", "junio",
-            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-        ])
+        self.txt_fecha.setPlaceholderText("Ej: 2027-07-15")
+        self.txt_fecha.textChanged.connect(self._actualizar_mes_inferido)
+        self.lbl_mes_inferido = QLabel("julio")
+        self.lbl_mes_inferido.setStyleSheet(
+            "font-weight: bold; color: #1d4ed8; background: #eff6ff; "
+            "border: 1px solid #bfdbfe; border-radius: 4px; padding: 4px 10px;"
+        )
         self.spn_invitados = QSpinBox()
         self.spn_invitados.setRange(1, 5000)
         self.spn_invitados.setValue(100)
@@ -591,7 +594,7 @@ class VentanaSistemaExperto(QMainWindow):
 
         lay_ev.addRow("Tipo de evento:", self.cmb_tipo_evento)
         lay_ev.addRow("Fecha (AAAA-MM-DD):", self.txt_fecha)
-        lay_ev.addRow("Mes:", self.cmb_mes)
+        lay_ev.addRow("Mes inferido:", self.lbl_mes_inferido)
         lay_ev.addRow("Cantidad de invitados:", self.spn_invitados)
         lay_ev.addRow("Eventos en la fecha:", self.cmb_disp_fecha)
         self.stack_pasos.addWidget(envolver_scroll(grp_evento))
@@ -694,9 +697,6 @@ class VentanaSistemaExperto(QMainWindow):
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #16a34a; color: white; border-radius: 5px;"
         )
-        self._efecto_btn = QGraphicsOpacityEffect(self.btn_evaluar)
-        self._efecto_btn.setOpacity(1.0)
-        self.btn_evaluar.setGraphicsEffect(self._efecto_btn)
         self.btn_evaluar.clicked.connect(self.iniciar_inferencia_animada)
         nav_pasos.addWidget(self.btn_evaluar)
 
@@ -705,9 +705,6 @@ class VentanaSistemaExperto(QMainWindow):
 
         # --- PANEL DERECHO (Resultados) ---
         self.tabs = QTabWidget()
-        self._efecto_tabs = QGraphicsOpacityEffect(self.tabs)
-        self._efecto_tabs.setOpacity(1.0)
-        self.tabs.setGraphicsEffect(self._efecto_tabs)
         self.txt_resumen = QTextEdit()
         self.txt_resumen.setReadOnly(True)
         self.txt_hechos = QTextEdit()
@@ -722,40 +719,56 @@ class VentanaSistemaExperto(QMainWindow):
 
         self.ir_a_paso(0)
 
+    MESES = (
+        "enero", "febrero", "marzo", "abril", "mayo", "junio",
+        "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+    )
+
+    def _inferir_mes_desde_fecha(self, fecha_texto: str):
+        texto = fecha_texto.strip()
+        for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                dt = datetime.strptime(texto, fmt)
+                return self.MESES[dt.month - 1]
+            except ValueError:
+                continue
+        return None
+
+    def _actualizar_mes_inferido(self, fecha_texto: str):
+        mes = self._inferir_mes_desde_fecha(fecha_texto)
+        if mes:
+            self.lbl_mes_inferido.setText(mes)
+            self.lbl_mes_inferido.setStyleSheet(
+                "font-weight: bold; color: #1d4ed8; background: #eff6ff; "
+                "border: 1px solid #bfdbfe; border-radius: 4px; padding: 4px 10px;"
+            )
+        else:
+            self.lbl_mes_inferido.setText("Fecha inválida (use AAAA-MM-DD)")
+            self.lbl_mes_inferido.setStyleSheet(
+                "font-weight: bold; color: #b91c1c; background: #fef2f2; "
+                "border: 1px solid #fecaca; border-radius: 4px; padding: 4px 10px;"
+            )
+
     def iniciar_inferencia_animada(self):
         self.btn_evaluar.setEnabled(False)
         self.btn_evaluar.setText("⏳ Ejecutando inferencia...")
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #0284c7; color: white; border-radius: 5px;"
         )
-
-        self._anim_btn = QPropertyAnimation(self._efecto_btn, b"opacity", self)
-        self._anim_btn.setDuration(380)
-        self._anim_btn.setStartValue(1.0)
-        self._anim_btn.setKeyValueAt(0.5, 0.45)
-        self._anim_btn.setEndValue(1.0)
-        self._anim_btn.setEasingCurve(QEasingCurve.Type.InOutQuad)
-        self._anim_btn.start()
-
-        QTimer.singleShot(380, self._completar_inferencia_animada)
+        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #0284c7; border-radius: 4px; }")
+        QTimer.singleShot(280, self._completar_inferencia_animada)
 
     def _completar_inferencia_animada(self):
         self.ejecutar_inferencia()
-
-        self._anim_tabs = QPropertyAnimation(self._efecto_tabs, b"opacity", self)
-        self._anim_tabs.setDuration(320)
-        self._anim_tabs.setStartValue(0.35)
-        self._anim_tabs.setEndValue(1.0)
-        self._anim_tabs.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim_tabs.start()
-
+        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #16a34a; border-radius: 4px; }")
         self.btn_evaluar.setText("✓ Inferencia actualizada")
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #15803d; color: white; border-radius: 5px;"
         )
-        QTimer.singleShot(900, self._restaurar_boton_inferencia)
+        QTimer.singleShot(700, self._restaurar_boton_inferencia)
 
     def _restaurar_boton_inferencia(self):
+        self.tabs.setStyleSheet("")
         self.btn_evaluar.setText("Ejecutar Inferencia")
         self.btn_evaluar.setStyleSheet(
             "font-weight: bold; background: #16a34a; color: white; border-radius: 5px;"
@@ -779,7 +792,6 @@ class VentanaSistemaExperto(QMainWindow):
     def cargar_caso_base(self):
         self.cmb_tipo_evento.setCurrentText("fiesta_15")
         self.txt_fecha.setText("2027-07-15")
-        self.cmb_mes.setCurrentText("julio")
         self.spn_invitados.setValue(200)
         self.cmb_disp_fecha.setCurrentIndex(0)
         self.chk_srv_comida.setChecked(True)
@@ -807,7 +819,6 @@ class VentanaSistemaExperto(QMainWindow):
         self.cargar_caso_base()
         self.cmb_tipo_evento.setCurrentText("cumple_adulto")
         self.txt_fecha.setText("2027-10-12")
-        self.cmb_mes.setCurrentText("octubre")
         self.spn_invitados.setValue(80)
         self.cmb_disp_fecha.setCurrentIndex(2)
 
@@ -835,6 +846,16 @@ class VentanaSistemaExperto(QMainWindow):
         self.ir_a_paso(0)
 
     def ejecutar_inferencia(self):
+        fecha_texto = self.txt_fecha.text().strip()
+        mes_inferido = self._inferir_mes_desde_fecha(fecha_texto)
+        if not mes_inferido:
+            QMessageBox.warning(
+                self,
+                "Fecha inválida",
+                "Ingresá una fecha válida (por ejemplo AAAA-MM-DD como 2027-07-15) para poder inferir el mes.",
+            )
+            return
+
         try:
             motor = MotorMenu()
             motor.reset()
@@ -842,8 +863,8 @@ class VentanaSistemaExperto(QMainWindow):
             motor.declare(
                 Evento(
                     tipo=self.cmb_tipo_evento.currentText(),
-                    fecha=self.txt_fecha.text().strip(),
-                    mes=self.cmb_mes.currentText(),
+                    fecha=fecha_texto,
+                    mes=mes_inferido,
                     invitados=self.spn_invitados.value(),
                 )
             )
@@ -1034,12 +1055,14 @@ class VentanaSistemaExperto(QMainWindow):
             for rec in recargos:
                 lineas.append(f"- {rec}")
 
+        self.txt_resumen.clear()
         self.txt_resumen.setPlainText("\n".join(lineas))
         self._mostrar_hechos_debug(hechos)
         self.vista_arbol.actualizar_arbol(hechos)
 
     def _mostrar_hechos_debug(self, hechos):
         texto_hechos = "\n".join(f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos))
+        self.txt_hechos.clear()
         self.txt_hechos.setPlainText(texto_hechos)
 
 
