@@ -231,24 +231,54 @@ def ejecutar_prueba_interactiva(
 
         detalle_reemp = opcs_reemp[-1]
         lista_opciones = [x.strip() for x in detalle_reemp.get("opciones", "").split(",") if x.strip()]
+        es_seleccion_multiple = detalle_reemp.get("seleccion_multiple") is True
+
         print(f"\n{detalle_reemp.get('pregunta')}")
         print(f"Nota ({detalle_reemp.get('restricciones')}): {detalle_reemp.get('nota_adaptacion')}")
         for idx, opc in enumerate(lista_opciones, start=1):
             print(f"  {idx}. {opc}")
 
-        sel = input_fn("Elegí el número o nombre de la nueva opción (Enter para cancelar): ").strip()
-        if not sel:
-            print("Sin cambios aplicados. No se confirmó presupuesto ni se reservó fecha.")
-            break
+        if es_seleccion_multiple:
+            # Selección múltiple: el usuario puede ingresar varios números o nombres separados por coma
+            print("(Podés ingresar uno o varios números separados por coma, ej: 1,3  o  Vino, Agua mineral)")
+            sel = input_fn("Seleccioná las bebidas (Enter para cancelar): ").strip()
+            if not sel:
+                print("Sin cambios aplicados. No se confirmó presupuesto ni se reservó fecha.")
+                break
 
-        if sel.isdigit() and 1 <= int(sel) <= len(lista_opciones):
-            opcion_elegida = lista_opciones[int(sel) - 1]
+            partes = [p.strip() for p in sel.split(",") if p.strip()]
+            elegidas = []
+            for parte in partes:
+                if parte.isdigit() and 1 <= int(parte) <= len(lista_opciones):
+                    elegidas.append(lista_opciones[int(parte) - 1])
+                else:
+                    elegidas.append(parte)
+
+            opcion_elegida = ", ".join(elegidas)
+            print(f"\nBebidas seleccionadas: {opcion_elegida}")
         else:
-            opcion_elegida = sel
+            sel = input_fn("Elegí el número o nombre de la nueva opción (Enter para cancelar): ").strip()
+            if not sel:
+                print("Sin cambios aplicados. No se confirmó presupuesto ni se reservó fecha.")
+                break
+
+            if sel.isdigit() and 1 <= int(sel) <= len(lista_opciones):
+                opcion_elegida = lista_opciones[int(sel) - 1]
+            else:
+                opcion_elegida = sel
 
         motor.declare(SolicitudCambioEtiqueta(etiqueta=etiqueta, opcion_elegida=opcion_elegida))
         motor.run()
-        print(f"\nOpción actualizada para '{detalle_reemp.get('etiqueta')}': {opcion_elegida}")
+
+        # Mostrar el estado actualizado de las bebidas guardadas en el motor
+        if es_seleccion_multiple:
+            bebs_act = _obtener(motor, BebidasSeleccionadas)
+            if bebs_act:
+                print("\nBebidas guardadas en el motor:")
+                for b in bebs_act:
+                    print(f"  - {b.get('detalle')}")
+        else:
+            print(f"\nOpción actualizada para '{detalle_reemp.get('etiqueta')}': {opcion_elegida}")
 
     return motor
 

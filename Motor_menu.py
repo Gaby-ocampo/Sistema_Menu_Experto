@@ -7,12 +7,13 @@ Original file is located at
     https://colab.research.google.com/drive/1PTkwZ1ZuVpGonf2LgaIoyIJWfXP2hAHV
 """
 
-#Instalacion y parche de seguridad
-#!pip install -q experta
+# Instalacion y parche de seguridad
+# !pip install -q experta
 
 import collections
 import collections.abc
 import csv
+import math
 import unicodedata
 from pathlib import Path
 
@@ -28,6 +29,25 @@ except NameError:
 
 BEBIDAS_ALCOHOLICAS = {"vino", "vino 3/4", "sidra", "fernet branca"}
 EVENTOS_SIN_ALCOHOL = {"fiesta_15", "fiesta_18", "cumple_infantil", "egresados"}
+
+INCOMPATIBILIDADES_RESTRICCION: dict[str, tuple[str, ...]] = {
+    "vegana": (
+        "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa",
+        "napolitana", "queso", "crema", "flan", "budin", "casata", "tiramisu",
+        "mousse", "trifle", "masas", "mesa dulce", "helado", "canasta de chocolate",
+    ),
+    "vegetariana": (
+        "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa", "napolitana",
+    ),
+    "celiaquia": (
+        "empanada", "pizzeta", "sandwich", "arrollad", "canasta", "bolsito",
+        "napolitana", "masas", "budin", "trifle", "hamburguesa",
+    ),
+    "lactosa": (
+        "queso", "crema", "napolitana", "casata", "trifle", "canasta de chocolate",
+        "helado", "tiramisu", "mousse", "flan", "budin", "masas", "mesa dulce",
+    ),
+}
 
 
 def _normalizar_texto(texto: str) -> str:
@@ -72,33 +92,30 @@ def cargar_menu_catering(ruta_csv: Path | str | None = None) -> list[dict]:
             })
     return items
 
+
 # Hechos Iniciales
 # Datos proporcionados por el cliente
 
 class RespuestaCliente(Fact):
-    """
-    acepta: True / False
-    """
+    """acepta: True / False"""
     pass
+
 
 class Evento(Fact):
     """
     tipo: fiesta_15, fiesta_18, egresados,
           casamiento, cumple_adulto, cumple_infantil
-
     fecha: fecha del evento (formato AAAA-MM-DD)
     mes: mes del evento (enero, febrero, etc.)
     invitados: cantidad total de invitados
     """
     pass
 
-class RestriccionAlimentaria(Fact):
-    """
-    tipo: vegana, vegetariana, celiaquia, lactosa
 
-    Se declara un hecho por cada restriccion presente.
-    """
+class RestriccionAlimentaria(Fact):
+    """tipo: vegana, vegetariana, celiaquia, lactosa"""
     pass
+
 
 class PreferenciasGastronomicas(Fact):
     """
@@ -108,17 +125,16 @@ class PreferenciasGastronomicas(Fact):
     """
     pass
 
+
 class PresupuestoCliente(Fact):
-    """
-    disponible: presupuesto total disponible del cliente
-    """
+    """disponible: presupuesto total disponible del cliente"""
     pass
 
+
 class ModalidadMenu(Fact):
-    """
-    modalidad: unificado o diferenciado
-    """
+    """modalidad: unificado o diferenciado"""
     pass
+
 
 class SolicitudServicios(Fact):
     """
@@ -128,6 +144,7 @@ class SolicitudServicios(Fact):
     """
     pass
 
+
 class PedidoBebidas(Fact):
     """
     modalidad: libre o por_cantidad
@@ -135,26 +152,21 @@ class PedidoBebidas(Fact):
     """
     pass
 
+
 class DisponibilidadFecha(Fact):
-    """
-    eventos_confirmados: cantidad de eventos ya
-    confirmados para la fecha solicitada.
-    """
+    """eventos_confirmados: cantidad de eventos ya confirmados."""
     pass
+
 
 class CongelamientoPrecio(Fact):
-    """
-    acordado: True / False
-    meses_anticipacion: anticipación del acuerdo
-    """
+    """acordado: True / False, meses_anticipacion: anticipación"""
     pass
 
+
 class EstadoPago(Fact):
-    """
-    estado: pendiente, adelanto_realizado,
-            pago_confirmado
-    """
+    """estado: pendiente, adelanto_realizado, pago_confirmado"""
     pass
+
 
 class ModificacionContratacion(Fact):
     """
@@ -164,201 +176,180 @@ class ModificacionContratacion(Fact):
     """
     pass
 
+
 # Hechos Intermedios
+
 class ComponenteMenuRequerido(Fact):
     pass
 
+
 class CatalogoMenuItem(Fact):
-    """
-    Item activo cargado desde menu_catering.csv:
-    propuesta, categoria, nombre, precio_plato, activo
-    """
+    """Item activo cargado desde menu_catering.csv."""
     pass
+
 
 class PropuestaCateringSeleccionada(Fact):
-    """
-    propuesta: cena_almuerzo | lunch
-    motivo: criterio de inferencia aplicado
-    """
+    """propuesta: cena_almuerzo | lunch, motivo: criterio de inferencia"""
     pass
+
 
 class OpcionesMenuDeducidas(Fact):
-    """
-    propuesta: cena_almuerzo | lunch
-    categoria: recepcion, entrada, plato_principal, lunch, postre, bebida, mitad_de_fiesta, final_de_fiesta
-    opciones: texto con las opciones deducidas del catalogo
-    recomendada: opcion principal sugerida
-    """
+    """Opciones deducidas del catálogo para una categoría."""
     pass
+
 
 class SolicitudCambioEtiqueta(Fact):
-    """
-    etiqueta: etiqueta o componente que el cliente desea cambiar
-    opcion_elegida: nueva opcion elegida (vacio si solo consulta alternativas)
-    """
+    """etiqueta: componente a cambiar, opcion_elegida: nueva opción o vacío"""
     pass
 
+
 class OpcionesReemplazoEtiqueta(Fact):
-    """
-    etiqueta: categoria normalizada del menu
-    etiqueta_solicitada: etiqueta ingresada originalmente
-    propuesta: cena_almuerzo | lunch
-    opciones: opciones filtradas/adaptadas segun restricciones cargadas
-    restricciones: restricciones activas consideradas
-    nota_adaptacion: aclaracion de compatibilidad o adaptacion
-    pregunta: mensaje/pregunta generada por el motor
-    """
+    """Alternativas inferidas para reemplazar una etiqueta."""
     pass
+
 
 class TipoEventoIdentificado(Fact):
     pass
 
+
 class ServicioIncluido(Fact):
     pass
 
+
 class InferenciaEvento(Fact):
-    """
-    categoria_predominante: ninos, adolescentes, adultos
-    """
+    """categoria_predominante: ninos, adolescentes, adultos"""
     pass
+
 
 class TemporadaClimatica(Fact):
-    """
-    temporada: calida o fria
-    """
+    """temporada: calida o fria"""
     pass
 
+
 class CriteriosAdaptacion(Fact):
-    """
-    recomendaciones por edad, temporada y preferencias
-    """
+    """recomendaciones por edad, temporada y preferencias"""
     pass
+
 
 class AlternativaVegana(Fact):
     pass
 
+
 class AlternativaVegetariana(Fact):
     pass
+
 
 class AlternativaSinTACC(Fact):
     pass
 
+
 class AlternativaSinLactosa(Fact):
     pass
 
-class AdaptacionAlimentariaCombinada(Fact):
-    """
-    restricciones: restricciones que deben combinarse
-    compatible: True / False
-    """
+
+class ExclusionAlcohol(Fact):
+    """Hecho inferido cuando el tipo de evento excluye bebidas alcohólicas."""
     pass
+
+
+class AdaptacionAlimentariaCombinada(Fact):
+    """restricciones: restricciones combinadas, compatible: True / False"""
+    pass
+
 
 class RecepcionSeleccionada(Fact):
     pass
 
+
 class EntradaSeleccionada(Fact):
     pass
+
 
 class PlatoPrincipalSeleccionado(Fact):
     pass
 
+
 class PostreSeleccionado(Fact):
     pass
+
 
 class MesaDulceSeleccionada(Fact):
     pass
 
+
 class PataFlambeadaSeleccionada(Fact):
     pass
+
 
 class BebidasSeleccionadas(Fact):
     pass
 
+
 class ModalidadServicioBebidas(Fact):
     pass
+
 
 class CantidadesEstimadas(Fact):
     pass
 
+
 class CostoBebidas(Fact):
-    """
-    importe: costo calculado del servicio de bebidas
-    """
+    """importe: costo calculado del servicio de bebidas"""
     pass
+
 
 class CostoTotalComida(Fact):
-    """
-    importe: suma de los costos de los componentes
-    gastronómicos seleccionados.
-    """
+    """importe: suma de los costos de los componentes gastronómicos."""
     pass
+
 
 class PresupuestoTotalEstimado(Fact):
-    """
-    importe: suma del costo de comida y bebidas.
-    """
+    """importe: suma del costo de comida y bebidas."""
     pass
+
 
 class EstadoValidacionAlimentaria(Fact):
-    """
-    valido: True / False
-    """
+    """valido: True / False"""
     pass
+
 
 class AjustePresupuestario(Fact):
-    """
-    modificaciones: componentes modificados o eliminados
-    """
+    """modificaciones: componentes modificados o eliminados"""
     pass
+
 
 class EstadoValidacionPresupuestaria(Fact):
-    """
-    valido: True / False
-    """
+    """valido: True / False"""
     pass
+
 
 class EstadoProceso(Fact):
-    """
-    Hecho auxiliar para controlar el encadenamiento
-    de reglas del motor.
-
-    continuar_presupuesto: True / False
-    armado_menu: True / False
-    """
+    """Hecho auxiliar para controlar el encadenamiento de reglas."""
     pass
 
-#Hechos finales
+
+# Hechos Finales
 
 class PropuestaFinal(Fact):
-    """
-    menu_recomendado: menú recomendado
-    servicio_comida: servicio de comida recomendado
-    servicio_bebidas: servicio de bebidas recomendado
-
-    presupuesto_menu: costo final del menú
-    presupuesto_bebidas: costo final de bebidas
-    presupuesto_total: costo total
-
-    presentada: True / False
-    aceptada: True / False
-    """
+    """Propuesta consolidada presentada/aceptada."""
     pass
+
 
 print("Definición de hechos cargada correctamente.")
 
-#Recepcion y Capacidad Operativa
+
+# Recepcion y Capacidad Operativa
+
 class ReglasRecepcion:
 
     # R1: Contratación del servicio completo
     @Rule(SolicitudServicios(servicio_completo=True))
     def R1_servicio_completo(self):
-        self.declare(ServicioIncluido(nombre="catering"))
-        self.declare(ServicioIncluido(nombre="DJ"))
-        self.declare(ServicioIncluido(nombre="ornamentacion"))
-        self.declare(ServicioIncluido(nombre="manteleria"))
-        self.declare(ServicioIncluido(nombre="comida"))
-        self.declare(ServicioIncluido(nombre="incluye tematica"))
-        self.declare(ServicioIncluido(nombre="mozo"))
+        for srv in (
+            "catering", "DJ", "ornamentacion", "manteleria",
+            "comida", "incluye tematica", "mozo",
+        ):
+            self.declare(ServicioIncluido(nombre=srv))
 
     # R2: Hay 0 o 1 eventos confirmados
     @Rule(DisponibilidadFecha(eventos_confirmados=L(0) | L(1)))
@@ -366,8 +357,7 @@ class ReglasRecepcion:
         self.declare(EstadoProceso(continuar_presupuesto=True))
 
     # R3: Hay 2 eventos confirmados
-    @Rule(DisponibilidadFecha(eventos_confirmados=2),
-          salience=100)
+    @Rule(DisponibilidadFecha(eventos_confirmados=2), salience=100)
     def R3_fecha_no_disponible(self):
         self.declare(EstadoProceso(continuar_presupuesto=False))
         self.halt()
@@ -375,33 +365,34 @@ class ReglasRecepcion:
     # R4: Iniciar armado del menú si la fecha está disponible
     @Rule(
         EstadoProceso(continuar_presupuesto=True),
-        SolicitudServicios(servicio_comida=True)
+        SolicitudServicios(servicio_comida=True),
     )
     def R4_iniciar_armado_menu(self):
         self.declare(EstadoProceso(armado_menu=True))
 
+
 print("Bloque ReglasRecepcion cargado.")
 
-#Armado de menu, Categoria y Temporada
+
+# Armado de menu, Categoria y Temporada
+
 class ReglasArmadoMenu:
 
     # R5: Identificar los componentes necesarios del menu
     @Rule(EstadoProceso(armado_menu=True), salience=20)
     def R5_componentes_menu(self):
-        self.declare(ComponenteMenuRequerido(nombre="recepcion"))
-        self.declare(ComponenteMenuRequerido(nombre="bebida"))
-        self.declare(ComponenteMenuRequerido(nombre="entrada"))
-        self.declare(ComponenteMenuRequerido(nombre="plato principal"))
-        self.declare(ComponenteMenuRequerido(nombre="postre"))
-        self.declare(ComponenteMenuRequerido(nombre="mesa dulce"))
-        self.declare(ComponenteMenuRequerido(nombre="pata flambeada"))
+        for comp in (
+            "recepcion", "bebida", "entrada", "plato principal",
+            "postre", "mesa dulce", "pata flambeada",
+        ):
+            self.declare(ComponenteMenuRequerido(nombre=comp))
 
     # R6: Identificar el tipo de evento (apenas se confirma disponibilidad de fecha)
     @Rule(
         EstadoProceso(continuar_presupuesto=True),
         Evento(tipo=MATCH.tipo),
         NOT(TipoEventoIdentificado()),
-        salience=25
+        salience=25,
     )
     def R6_identificar_tipo_evento(self, tipo):
         self.declare(TipoEventoIdentificado(tipo=tipo))
@@ -425,7 +416,7 @@ class ReglasArmadoMenu:
     @Rule(
         EstadoProceso(armado_menu=True),
         Evento(mes=L("septiembre") | L("octubre") | L("noviembre") | L("diciembre") | L("enero") | L("febrero")),
-        salience=10
+        salience=10,
     )
     def R10_temporada_calida(self):
         self.declare(TemporadaClimatica(temporada="calida"))
@@ -435,121 +426,131 @@ class ReglasArmadoMenu:
     @Rule(
         EstadoProceso(armado_menu=True),
         Evento(mes=L("marzo") | L("abril") | L("mayo") | L("junio") | L("julio") | L("agosto")),
-        salience=10
+        salience=10,
     )
     def R11_temporada_fria(self):
         self.declare(TemporadaClimatica(temporada="fria"))
         self.declare(CriteriosAdaptacion(criterio="priorizar platos calientes y adecuados para temperaturas bajas"))
 
+
 print("Bloque ReglasArmadoMenu cargado.")
 
-#Reglas de Adaptacion del Menu
+
+# Reglas de Adaptacion del Menu
+
 class ReglasAdaptacionMenu:
 
     # R12: Categoría niños entonces alimentos sin cubiertos
-    @Rule(InferenciaEvento(categoria_predominante="ninos"),
-          salience=20)
-
+    @Rule(InferenciaEvento(categoria_predominante="ninos"), salience=20)
     def R12_adaptacion_ninos(self):
         self.declare(CriteriosAdaptacion(
             tipo="edad",
-            criterio="recomendar alimentos que puedan consumirse sin cubiertos"
+            criterio="recomendar alimentos que puedan consumirse sin cubiertos",
         ))
 
     # R13: Categoria adolescentes entonces lunch, finger food y hamburguesas
-    @Rule(InferenciaEvento(categoria_predominante="adolescentes"),
-          salience=10)
+    @Rule(InferenciaEvento(categoria_predominante="adolescentes"), salience=10)
     def R13_adaptacion_adolescentes(self):
         self.declare(CriteriosAdaptacion(
             tipo="edad",
-            criterio="priorizar alimentos lunch, finger food y hamburguesas gourmet"
+            criterio="priorizar alimentos lunch, finger food y hamburguesas gourmet",
         ))
 
     # R14: Categoria adultos entonces alternativas orientadas a adultos
-    @Rule(InferenciaEvento(categoria_predominante="adultos"),
-          salience=10)
+    @Rule(InferenciaEvento(categoria_predominante="adultos"), salience=10)
     def R14_adaptacion_adultos(self):
         self.declare(CriteriosAdaptacion(
             tipo="edad",
-            criterio="priorizar alternativas gastronomicas orientadas a adultos"
+            criterio="priorizar alternativas gastronomicas orientadas a adultos",
         ))
 
     # R15: Restriccion vegana
-    @Rule(RestriccionAlimentaria(tipo="vegana"),
-          salience=30)
+    @Rule(RestriccionAlimentaria(tipo="vegana"), salience=30)
     def R15_alternativa_vegana(self):
         self.declare(AlternativaVegana(requerida=True, detalle="ofrecer alternativa de menu vegano"))
 
     # R16: Restriccion vegetariana
-    @Rule(RestriccionAlimentaria(tipo="vegetariana"),
-          salience=30)
+    @Rule(RestriccionAlimentaria(tipo="vegetariana"), salience=30)
     def R16_alternativa_vegetariana(self):
         self.declare(AlternativaVegetariana(requerida=True, detalle="ofrecer alternativa de menu vegetariano"))
 
     # R17: Restriccion celiaquia
-    @Rule(RestriccionAlimentaria(tipo="celiaquia"),
-          salience=30)
+    @Rule(RestriccionAlimentaria(tipo="celiaquia"), salience=30)
     def R17_alternativa_sin_tacc(self):
         self.declare(AlternativaSinTACC(requerida=True, detalle="ofrecer alternativa de menu sin TACC"))
 
     # R18: Restriccion lactosa
-    @Rule(RestriccionAlimentaria(tipo="lactosa"),
-          salience=30)
+    @Rule(RestriccionAlimentaria(tipo="lactosa"), salience=30)
     def R18_alternativa_sin_lactosa(self):
         self.declare(AlternativaSinLactosa(requerida=True, detalle="ofrecer alternativa de menu sin lactosa"))
 
     # R19: Plato específico solicitado
     @Rule(
         EstadoProceso(armado_menu=True),
-        PreferenciasGastronomicas(plato_solicitado=MATCH.plato),
+        PreferenciasGastronomicas(plato_solicitado=MATCH.plato & TEST(lambda p: bool(p and str(p).strip()))),
         PresupuestoCliente(disponible=MATCH.presupuesto),
-        salience=20
+        salience=20,
     )
     def R19_plato_especifico(self, plato, presupuesto):
-        if plato:
-            self.declare(CriteriosAdaptacion(
-                tipo="plato_solicitado",
-                criterio=f"verificar incorporacion de '{plato}' segun restricciones alimentarias y presupuesto ({presupuesto})"
-            ))
+        self.declare(CriteriosAdaptacion(
+            tipo="plato_solicitado",
+            criterio=f"verificar incorporacion de '{plato}' segun restricciones alimentarias y presupuesto ({presupuesto})",
+        ))
 
     # R20: Menu especial o tipico solicitado
     @Rule(
         EstadoProceso(armado_menu=True),
-        PreferenciasGastronomicas(menu_especial=MATCH.menu_esp),
-        salience=20
+        PreferenciasGastronomicas(menu_especial=MATCH.menu_esp & TEST(lambda m: bool(m and str(m).strip()))),
+        salience=20,
     )
     def R20_menu_especial(self, menu_esp):
-        if menu_esp:
-            self.declare(CriteriosAdaptacion(
-                tipo="menu_especial",
-                criterio=f"considerar menu '{menu_esp}' como criterio prioritario"
-            ))
+        self.declare(CriteriosAdaptacion(
+            tipo="menu_especial",
+            criterio=f"considerar menu '{menu_esp}' como criterio prioritario",
+        ))
 
     # R21: Menu unificado
     @Rule(
         EstadoProceso(armado_menu=True),
-        ModalidadMenu(modalidad="unificado")
+        ModalidadMenu(modalidad="unificado"),
     )
     def R21_menu_unificado(self):
         self.declare(CriteriosAdaptacion(
             tipo="modalidad",
-            criterio="elaborar una propuesta gastronomica comun para los invitados"
+            criterio="elaborar una propuesta gastronomica comun para los invitados",
         ))
 
     # R22: Menu diferenciado
     @Rule(
         EstadoProceso(armado_menu=True),
-        ModalidadMenu(modalidad="diferenciado")
+        ModalidadMenu(modalidad="diferenciado"),
     )
     def R22_menu_diferenciado(self):
         self.declare(CriteriosAdaptacion(
             tipo="modalidad",
-            criterio="presentar propuestas adaptadas a categorias de invitados y necesidades alimentarias"
+            criterio="presentar propuestas adaptadas a categorias de invitados y necesidades alimentarias",
         ))
+
 
 print("Bloque ReglasAdaptacionMenu cargado.")
 
-#Seleccion de Componentes, Validacion y Costos
+
+# Helpers técnicos y de catálogo
+
+def _precio_unitario_valido(item: dict | None, default_unit: float) -> float:
+    """Devuelve float(precio_plato) si es un número finito > 0 (y no bool), si no default_unit."""
+    if item is None:
+        return float(default_unit)
+    precio = item.get("precio_plato")
+    if isinstance(precio, bool):
+        return float(default_unit)
+    try:
+        valor = float(precio)
+    except (TypeError, ValueError, OverflowError):
+        return float(default_unit)
+    return valor if (math.isfinite(valor) and valor > 0) else float(default_unit)
+
+
 def _puntuar_item_catering(
     nombre: str,
     temporada: str,
@@ -577,15 +578,9 @@ def _puntuar_item_catering(
         "papas fritas", "hamburguesas", "budin de pan", "flan", "arrollad",
     )
     if temporada == "calida":
-        if any(k in norm for k in claves_calida):
-            puntaje += 20
-        elif any(k in norm for k in claves_fria):
-            puntaje -= 5
+        puntaje += 20 if any(k in norm for k in claves_calida) else (-5 if any(k in norm for k in claves_fria) else 0)
     elif temporada == "fria":
-        if any(k in norm for k in claves_fria):
-            puntaje += 20
-        elif any(k in norm for k in claves_calida):
-            puntaje -= 5
+        puntaje += 20 if any(k in norm for k in claves_fria) else (-5 if any(k in norm for k in claves_calida) else 0)
 
     claves_ninos = ("pizzetas", "sandwich de miga", "papas fritas", "chips", "hamburguesas", "empanadas", "helado", "flan", "frutilla")
     claves_adolescentes = ("hamburguesas", "pizzetas", "empanadas", "papas fritas", "brochets", "casata", "helado", "tiramisu")
@@ -602,12 +597,106 @@ def _puntuar_item_catering(
     return puntaje
 
 
+def _deduplicar_por_nombre(items: list[dict]) -> list[dict]:
+    vistos: set[str] = set()
+    unicas: list[dict] = []
+    for it in items:
+        clave = _normalizar_texto(it.get("nombre", ""))
+        if clave and clave not in vistos:
+            vistos.add(clave)
+            unicas.append(it)
+    return unicas
+
+
+def _obtener_bebidas_catalogo(
+    facts,
+    propuesta: str,
+    excluir_alcohol: bool,
+    pref: str = "",
+) -> list[dict]:
+    """Filtra, ordena por preferencia y deduplica bebidas del catálogo para la propuesta dada."""
+    items = [
+        dict(f) for f in facts.values()
+        if isinstance(f, CatalogoMenuItem)
+        and f.get("propuesta") == propuesta
+        and f.get("categoria") == "bebida"
+    ]
+
+    if excluir_alcohol:
+        items = [
+            it for it in items
+            if _normalizar_texto(it.get("nombre", "")) not in BEBIDAS_ALCOHOLICAS
+        ]
+
+    pref_norm = _normalizar_texto(pref)
+    if pref_norm and pref_norm != "sin preferencias particulares":
+        items = sorted(
+            items,
+            key=lambda it: 1 if any(
+                t in _normalizar_texto(it.get("nombre", ""))
+                for t in pref_norm.split() if len(t) >= 3
+            ) else 0,
+            reverse=True,
+        )
+
+    return _deduplicar_por_nombre(items)
+
+
+def _resolver_entrada_y_principal(
+    items_ent: list[dict],
+    items_princ: list[dict],
+    items_todos: list[dict],
+    plato_solicitado: str,
+    invitados: int,
+    es_lunch: bool,
+) -> tuple[str, float, str, str, float]:
+    """Resuelve descripción y costo de entrada y plato principal."""
+    plato_norm = _normalizar_texto(plato_solicitado)
+    ent_item = items_ent[0] if items_ent else None
+    opcs_ent_nombres = [it["nombre"] for it in items_ent]
+
+    if ent_item:
+        etiqueta_opcs = "Lunch" if es_lunch else "Opciones"
+        desc_ent = f"{ent_item['nombre']} ({etiqueta_opcs}: {', '.join(opcs_ent_nombres[:3])})"
+    else:
+        desc_ent = "Bocados lunch" if es_lunch else "Empanadas / entrada caliente"
+    c_entrada = _precio_unitario_valido(ent_item, 2500) * invitados
+
+    princ_item = items_princ[0] if items_princ else None
+    opcs_princ_nombres = [it["nombre"] for it in items_princ]
+    nombres_coincidencia = [it["nombre"] for it in (items_todos if es_lunch else items_princ)]
+    coincide = bool(
+        plato_norm and any(plato_norm in _normalizar_texto(n) for n in nombres_coincidencia)
+    )
+
+    if plato_solicitado and not coincide:
+        recomendado_princ = plato_solicitado
+        etiqueta_sol = "Opciones lunch" if es_lunch else "Opciones catálogo"
+        desc_princ = (
+            f"{plato_solicitado} (solicitado) | {etiqueta_sol}: {', '.join(opcs_princ_nombres[:3])}"
+            if opcs_princ_nombres else plato_solicitado
+        )
+    elif princ_item:
+        recomendado_princ = princ_item["nombre"]
+        etiqueta_opcs = "Lunch" if es_lunch else "Opciones"
+        desc_princ = f"{recomendado_princ} ({etiqueta_opcs}: {', '.join(opcs_princ_nombres[:3])})"
+    else:
+        default_princ = "Menu lunch estandar" if es_lunch else "Menu estandar"
+        recomendado_princ = plato_solicitado or default_princ
+        desc_princ = recomendado_princ
+
+    c_principal = _precio_unitario_valido(princ_item, 4500) * invitados
+    return desc_ent, c_entrada, desc_princ, recomendado_princ, c_principal
+
+
+# Seleccion de Componentes, Validacion y Costos
+
 class ReglasSeleccionYCostos:
 
     # R23: Evaluar componentes para elaborar la propuesta
     @Rule(
         EstadoProceso(armado_menu=True),
-        SolicitudServicios(servicio_comida=True)
+        SolicitudServicios(servicio_comida=True),
     )
     def R23_evaluar_componentes(self):
         self.declare(EstadoProceso(elaborando_propuesta=True))
@@ -680,16 +769,11 @@ class ReglasSeleccionYCostos:
         salience=15,
     )
     def R23b_deducir_propuesta_por_categoria(self, categoria):
-        if categoria in ("adolescentes", "ninos"):
-            self.declare(PropuestaCateringSeleccionada(
-                propuesta="lunch",
-                motivo=f"acorde a categoria predominante '{categoria}'",
-            ))
-        else:
-            self.declare(PropuestaCateringSeleccionada(
-                propuesta="cena_almuerzo",
-                motivo=f"acorde a categoria predominante '{categoria}'",
-            ))
+        propuesta = "lunch" if categoria in ("adolescentes", "ninos") else "cena_almuerzo"
+        self.declare(PropuestaCateringSeleccionada(
+            propuesta=propuesta,
+            motivo=f"acorde a categoria predominante '{categoria}'",
+        ))
 
     # R24: Seleccionar los componentes del menu deducidos desde menu_catering.csv
     @Rule(
@@ -727,19 +811,11 @@ class ReglasSeleccionYCostos:
                 reverse=True,
             )
 
-        def costo_desde_item(item: dict | None, unitario_default: float) -> float:
-            precio = item.get("precio_plato") if item else None
-            if not isinstance(precio, bool) and isinstance(precio, (int, float)) and precio > 0:
-                unitario = float(precio)
-            else:
-                unitario = unitario_default
-            return unitario * invitados
-
         # 1) Recepcion
         items_rec = ordenar_categoria("recepcion")
         rec_item = items_rec[0] if items_rec else None
         desc_rec = rec_item["nombre"] if rec_item else "Finger food y bocados"
-        c_recepcion = costo_desde_item(rec_item, 2000)
+        c_recepcion = _precio_unitario_valido(rec_item, 2000) * invitados
         if items_rec:
             self.declare(OpcionesMenuDeducidas(
                 propuesta=propuesta,
@@ -748,85 +824,43 @@ class ReglasSeleccionYCostos:
                 recomendada=desc_rec,
             ))
 
-        # 2) Entrada y Plato Principal (segun propuesta cena_almuerzo vs lunch)
+        # 2) Entrada y Plato Principal
         plato_limpio = (plato or "").strip()
-        plato_norm = _normalizar_texto(plato_limpio)
+        es_lunch = propuesta != "cena_almuerzo"
 
-        if propuesta == "cena_almuerzo":
+        if not es_lunch:
             items_ent = ordenar_categoria("entrada")
-            ent_item = items_ent[0] if items_ent else None
-            opcs_ent = [it["nombre"] for it in items_ent]
-            desc_ent = (
-                f"{ent_item['nombre']} (Opciones: {', '.join(opcs_ent[:3])})"
-                if ent_item else "Empanadas / entrada caliente"
+            items_princ = ordenar_categoria("plato_principal")
+            desc_ent, c_entrada, desc_princ, recomendado_princ, c_principal = _resolver_entrada_y_principal(
+                items_ent, items_princ, catalogo, plato_limpio, invitados, es_lunch=False
             )
-            c_entrada = costo_desde_item(ent_item, 2500)
-            if opcs_ent:
+            if items_ent:
                 self.declare(OpcionesMenuDeducidas(
                     propuesta=propuesta,
                     categoria="entrada",
-                    opciones=", ".join(opcs_ent),
-                    recomendada=ent_item["nombre"],
+                    opciones=", ".join(it["nombre"] for it in items_ent),
+                    recomendada=items_ent[0]["nombre"],
                 ))
-
-            items_princ = ordenar_categoria("plato_principal")
-            princ_item = items_princ[0] if items_princ else None
-            opcs_princ = [it["nombre"] for it in items_princ]
-            coincide_plato = bool(
-                plato_norm and any(plato_norm in _normalizar_texto(n) for n in opcs_princ)
-            )
-            if plato_limpio and not coincide_plato:
-                recomendado_princ = plato_limpio
-                desc_princ = (
-                    f"{plato_limpio} (solicitado) | Opciones catálogo: {', '.join(opcs_princ[:3])}"
-                    if opcs_princ else plato_limpio
-                )
-            elif princ_item:
-                recomendado_princ = princ_item["nombre"]
-                desc_princ = f"{recomendado_princ} (Opciones: {', '.join(opcs_princ[:3])})"
-            else:
-                recomendado_princ = plato_limpio or "Menu estandar"
-                desc_princ = recomendado_princ
-
-            c_principal = costo_desde_item(princ_item, 4500)
-            if opcs_princ:
+            if items_princ:
                 self.declare(OpcionesMenuDeducidas(
                     propuesta=propuesta,
                     categoria="plato_principal",
-                    opciones=", ".join(opcs_princ),
+                    opciones=", ".join(it["nombre"] for it in items_princ),
                     recomendada=recomendado_princ,
                 ))
         else:
             items_lunch = ordenar_categoria("lunch")
             opcs_lunch = [it["nombre"] for it in items_lunch]
             claves_picada = ("sandwich", "arrollad", "chips", "papas fritas", "empanadas")
-            items_ent_lunch = [it for it in items_lunch if any(k in _normalizar_texto(it["nombre"]) for k in claves_picada)] or items_lunch
+            items_ent_lunch = [
+                it for it in items_lunch
+                if any(k in _normalizar_texto(it["nombre"]) for k in claves_picada)
+            ] or items_lunch
             items_princ_lunch = [it for it in items_lunch if it not in items_ent_lunch] or items_lunch
 
-            ent_item = items_ent_lunch[0] if items_ent_lunch else None
-            princ_item = items_princ_lunch[0] if items_princ_lunch else None
-            desc_ent = (
-                f"{ent_item['nombre']} (Lunch: {', '.join(it['nombre'] for it in items_ent_lunch[:3])})"
-                if ent_item else "Bocados lunch"
+            desc_ent, c_entrada, desc_princ, recomendado_princ, c_principal = _resolver_entrada_y_principal(
+                items_ent_lunch, items_princ_lunch, items_lunch, plato_limpio, invitados, es_lunch=True
             )
-            coincide_plato = bool(
-                plato_norm and any(plato_norm in _normalizar_texto(n) for n in opcs_lunch)
-            )
-            if plato_limpio and not coincide_plato:
-                recomendado_princ = plato_limpio
-                desc_princ = (
-                    f"{plato_limpio} (solicitado) | Opciones lunch: {', '.join(it['nombre'] for it in items_princ_lunch[:3])}"
-                    if items_princ_lunch else plato_limpio
-                )
-            elif princ_item:
-                recomendado_princ = princ_item["nombre"]
-                desc_princ = f"{recomendado_princ} (Lunch: {', '.join(it['nombre'] for it in items_princ_lunch[:3])})"
-            else:
-                recomendado_princ = plato_limpio or "Menu lunch estandar"
-                desc_princ = recomendado_princ
-
-            c_entrada = costo_desde_item(ent_item, 2500)
-            c_principal = costo_desde_item(princ_item, 4500)
             if opcs_lunch:
                 self.declare(OpcionesMenuDeducidas(
                     propuesta=propuesta,
@@ -843,7 +877,7 @@ class ReglasSeleccionYCostos:
             f"{postre_item['nombre']} (Opciones: {', '.join(opcs_postre[:3])})"
             if postre_item else "Postre individual"
         )
-        c_postre = costo_desde_item(postre_item, 1500)
+        c_postre = _precio_unitario_valido(postre_item, 1500) * invitados
         if opcs_postre:
             self.declare(OpcionesMenuDeducidas(
                 propuesta=propuesta,
@@ -862,16 +896,11 @@ class ReglasSeleccionYCostos:
         desc_mesa_dulce = " y ".join(it["nombre"] for it in items_dulces) if items_dulces else "Mesa dulce variada"
         desc_pata = pata_item["nombre"] if pata_item else "Pata flambeada con panes y salsas"
         dulce_con_precio = next(
-            (
-                it for it in items_dulces
-                if not isinstance(it.get("precio_plato"), bool)
-                and isinstance(it.get("precio_plato"), (int, float))
-                and it.get("precio_plato") > 0
-            ),
+            (it for it in items_dulces if _precio_unitario_valido(it, 0) > 0),
             items_dulces[0] if items_dulces else None,
         )
-        c_mesa_dulce = costo_desde_item(dulce_con_precio, 1500)
-        c_pata = costo_desde_item(pata_item, 1500)
+        c_mesa_dulce = _precio_unitario_valido(dulce_con_precio, 1500) * invitados
+        c_pata = _precio_unitario_valido(pata_item, 1500) * invitados
         if opcs_cierre:
             self.declare(OpcionesMenuDeducidas(
                 propuesta=propuesta,
@@ -900,7 +929,7 @@ class ReglasSeleccionYCostos:
         PostreSeleccionado(),
         MesaDulceSeleccionada(),
         PataFlambeadaSeleccionada(),
-        salience=30
+        salience=30,
     )
     def R25_verificar_compatibilidad(self):
         self.declare(AdaptacionAlimentariaCombinada(compatible=True))
@@ -911,57 +940,33 @@ class ReglasSeleccionYCostos:
     def R26_generar_propuesta_menu(self):
         self.declare(EstadoProceso(propuesta_menu_generada=True))
 
-    # R27: Calcular costo y opciones del servicio de bebidas desde menu_catering.csv
+    # R27: Calcular costo y opciones del servicio de bebidas encadenado a PropuestaCateringSeleccionada
     @Rule(
         EstadoProceso(continuar_presupuesto=True),
         SolicitudServicios(servicio_bebidas=True),
+        PropuestaCateringSeleccionada(propuesta=MATCH.prop_beb),
         PedidoBebidas(modalidad=MATCH.modalidad, preferencia=MATCH.pref),
-        Evento(tipo=MATCH.tipo_evento, invitados=MATCH.invitados),
+        Evento(invitados=MATCH.invitados),
         salience=-5,
     )
-    def R27_calcular_costo_bebidas(self, modalidad, pref, tipo_evento, invitados):
-        prop_fact = next(
-            (f for f in self.facts.values() if isinstance(f, PropuestaCateringSeleccionada)),
-            None,
+    def R27_calcular_costo_bebidas(self, prop_beb, modalidad, pref, invitados):
+        excluir_alcohol = any(
+            isinstance(f, ExclusionAlcohol) and f.get("activa")
+            for f in self.facts.values()
         )
-        if prop_fact:
-            prop_beb = prop_fact.get("propuesta")
-        elif tipo_evento in EVENTOS_SIN_ALCOHOL:
-            prop_beb = "lunch"
-        else:
-            prop_beb = "cena_almuerzo"
-
-        items_beb = [
-            dict(f) for f in self.facts.values()
-            if isinstance(f, CatalogoMenuItem)
-            and f.get("propuesta") == prop_beb
-            and f.get("categoria") == "bebida"
-        ]
-        if tipo_evento in EVENTOS_SIN_ALCOHOL:
-            items_beb = [
-                it for it in items_beb
-                if _normalizar_texto(it.get("nombre", "")) not in BEBIDAS_ALCOHOLICAS
-            ]
-
-        pref_norm = _normalizar_texto(pref)
-        if pref_norm and pref_norm != "sin preferencias particulares":
-            items_beb = sorted(
-                items_beb,
-                key=lambda it: 1 if any(t in _normalizar_texto(it["nombre"]) for t in pref_norm.split() if len(t) >= 3) else 0,
-                reverse=True,
-            )
-
+        items_beb = _obtener_bebidas_catalogo(self.facts, prop_beb, excluir_alcohol, pref)
         nombres_beb = [it["nombre"] for it in items_beb]
+
         precios_beb = [
-            float(it["precio_plato"]) for it in items_beb
-            if not isinstance(it.get("precio_plato"), bool)
-            and isinstance(it.get("precio_plato"), (int, float))
-            and it["precio_plato"] > 0
+            _precio_unitario_valido(it, 0)
+            for it in items_beb
+            if _precio_unitario_valido(it, 0) > 0
         ]
-        if precios_beb:
-            costo_unitario = sum(precios_beb) / len(precios_beb)
-        else:
-            costo_unitario = 2500 if modalidad == "libre" else 1500
+        costo_unitario = (
+            (sum(precios_beb) / len(precios_beb))
+            if precios_beb
+            else (2500.0 if modalidad == "libre" else 1500.0)
+        )
         importe_bebidas = costo_unitario * invitados
 
         if nombres_beb:
@@ -1000,25 +1005,35 @@ class ReglasSeleccionYCostos:
         salience=-10,
     )
     def R28_presupuesto_total_estimado(self, costo_comida, costo_bebidas):
-        total = costo_comida + costo_bebidas
-        self.declare(PresupuestoTotalEstimado(importe=total))
+        self.declare(PresupuestoTotalEstimado(importe=costo_comida + costo_bebidas))
+
 
 print("Bloque ReglasSeleccionYCostos cargado.")
 
-#Reglas de Ajuste Presupuestario y Propuesta Final
+
+# Reglas de Ajuste Presupuestario y Propuesta Final
+
 class ReglasAjusteYPropuesta:
+
+    def _retirar_y_actualizar(self, hecho_comp, costo_comp, hecho_pres, total_actual, etiqueta_legible):
+        nuevo_total = total_actual - costo_comp
+        self.retract(hecho_comp)
+        self.modify(hecho_pres, importe=nuevo_total)
+        self.declare(AjustePresupuestario(
+            modificaciones=f"Se propone retirar {etiqueta_legible} (-{costo_comp}). Nuevo total: {nuevo_total}",
+        ))
 
     # R29: Si el presupuesto estimado supera al disponible entonces iniciar ajuste
     @Rule(
         PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
         TEST(lambda total, disponible: total > disponible),
-        NOT(EstadoProceso(ajuste_presupuestario=True))
+        NOT(EstadoProceso(ajuste_presupuestario=True)),
     )
     def R29_iniciar_ajuste(self):
         self.declare(EstadoProceso(ajuste_presupuestario=True))
         self.declare(AjustePresupuestario(
-            modificaciones="Presupuesto excedido: iniciando recorte de componentes opcionales"
+            modificaciones="Presupuesto excedido: iniciando recorte de componentes opcionales",
         ))
 
     # R30: Ajuste activo + hay recepción entonces retirar recepcion y actualizar presupuesto
@@ -1027,15 +1042,10 @@ class ReglasAjusteYPropuesta:
         AS.rec << RecepcionSeleccionada(costo=MATCH.c_rec),
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
-        TEST(lambda total, disponible: total > disponible)
+        TEST(lambda total, disponible: total > disponible),
     )
     def R30_retirar_recepcion(self, rec, c_rec, pres, total):
-        nuevo_total = total - c_rec
-        self.retract(rec)
-        self.modify(pres, importe=nuevo_total)
-        self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone retirar la recepcion (-{c_rec}). Nuevo total: {nuevo_total}"
-        ))
+        self._retirar_y_actualizar(rec, c_rec, pres, total, "la recepcion")
 
     # R31: Ajuste activo + sin recepción + hay entrada entonces retirar entrada y actualizar presupuesto
     @Rule(
@@ -1044,17 +1054,12 @@ class ReglasAjusteYPropuesta:
         AS.ent << EntradaSeleccionada(costo=MATCH.c_ent),
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
-        TEST(lambda total, disponible: total > disponible)
+        TEST(lambda total, disponible: total > disponible),
     )
     def R31_retirar_entrada(self, ent, c_ent, pres, total):
-        nuevo_total = total - c_ent
-        self.retract(ent)
-        self.modify(pres, importe=nuevo_total)
-        self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone retirar la entrada (-{c_ent}). Nuevo total: {nuevo_total}"
-        ))
+        self._retirar_y_actualizar(ent, c_ent, pres, total, "la entrada")
 
-    # R32: Ajuste activo + sin recepción ni entrada entonces retirar mesa dulce o pata flambeada
+    # R32: Ajuste activo + sin recepción ni entrada entonces retirar mesa dulce
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
         NOT(RecepcionSeleccionada()),
@@ -1062,15 +1067,10 @@ class ReglasAjusteYPropuesta:
         AS.mesa << MesaDulceSeleccionada(costo=MATCH.c_mesa),
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
-        TEST(lambda total, disponible: total > disponible)
+        TEST(lambda total, disponible: total > disponible),
     )
     def R32_retirar_mesa_dulce_o_pata(self, mesa, c_mesa, pres, total):
-        nuevo_total = total - c_mesa
-        self.retract(mesa)
-        self.modify(pres, importe=nuevo_total)
-        self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone retirar la mesa dulce (-{c_mesa}). Nuevo total: {nuevo_total}"
-        ))
+        self._retirar_y_actualizar(mesa, c_mesa, pres, total, "la mesa dulce")
 
     # R32b: Si sigue excedido y la bebida es "libre" entonces pasar a "por_cantidad"
     @Rule(
@@ -1085,7 +1085,7 @@ class ReglasAjusteYPropuesta:
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
         TEST(lambda total, disponible, costo_beb_actual, invitados: total > disponible and costo_beb_actual > 1500 * invitados),
-        salience=1
+        salience=1,
     )
     def R32b_ajustar_modalidad_bebidas(self, ped_beb, c_beb, costo_beb_actual, invitados, pres, total):
         nuevo_costo_bebidas = 1500 * invitados
@@ -1096,7 +1096,7 @@ class ReglasAjusteYPropuesta:
         self.modify(c_beb, importe=nuevo_costo_bebidas)
         self.modify(pres, importe=nuevo_total)
         self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone cambiar bebidas de 'libre' a 'por_cantidad' (-{ahorro}). Nuevo total: {nuevo_total}"
+            modificaciones=f"Se propone cambiar bebidas de 'libre' a 'por_cantidad' (-{ahorro}). Nuevo total: {nuevo_total}",
         ))
 
     # R32c: Caso final sin salida entonces avisar al cliente y proponer cambiar plato principal
@@ -1111,9 +1111,8 @@ class ReglasAjusteYPropuesta:
         PresupuestoCliente(disponible=MATCH.disponible),
         TEST(lambda total, disponible, c_beb, invitados: total > disponible and c_beb <= 1500 * invitados),
         NOT(EstadoValidacionPresupuestaria(valido=False)),
-        salience=0
+        salience=0,
     )
-
     def R32c_presupuesto_insuficiente(self, total, disponible):
         diferencia = total - disponible
         self.declare(EstadoValidacionPresupuestaria(valido=False))
@@ -1122,7 +1121,7 @@ class ReglasAjusteYPropuesta:
                 f"Presupuesto insuficiente incluso tras todos los recortes "
                 f"(Total: {total}, Disponible: {disponible}, Faltante: {diferencia}). "
                 f"Avisar al cliente o proponer cambiar el plato principal."
-            )
+            ),
         ))
 
     # R33: Presupuesto dentro del disponible + restricciones validadas entonces Propuesta Final
@@ -1133,7 +1132,7 @@ class ReglasAjusteYPropuesta:
         EstadoValidacionAlimentaria(valido=True),
         SolicitudServicios(servicio_comida=MATCH.srv_comida, servicio_bebidas=MATCH.srv_bebidas),
         CostoBebidas(importe=MATCH.c_bebidas),
-        NOT(PropuestaFinal())
+        NOT(PropuestaFinal()),
     )
     def R33_presentar_propuesta_final(self, total, srv_comida, srv_bebidas, c_bebidas):
         prop_fact = next(
@@ -1150,39 +1149,40 @@ class ReglasAjusteYPropuesta:
             presupuesto_bebidas=c_bebidas,
             presupuesto_total=total,
             presentada=True,
-            aceptada=False
+            aceptada=False,
         ))
+
 
 print("Bloque ReglasAjusteYPropuesta cargado.")
 
-#Reglas de Bebidas
+
+# Reglas de Bebidas
+
 class ReglasBebidas:
 
-    # R34: Modalidad libre entonces  servicio durante todo el evento
+    # R34: Modalidad libre entonces servicio durante todo el evento
     @Rule(PedidoBebidas(modalidad="libre"))
     def R34_bebida_libre(self):
         self.declare(ModalidadServicioBebidas(
             modalidad="libre",
-            detalle="ofrecer servicio de bebidas durante todo el evento hasta su finalizacion"
+            detalle="ofrecer servicio de bebidas durante todo el evento hasta su finalizacion",
         ))
 
     # R35: Si solicita bebidas alcohólicas entonces ofrecerlas unicamente por vaso
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref),
-        TEST(lambda pref: pref and "alcohol" in pref.lower()),
-        NOT(TipoEventoIdentificado(tipo=L("fiesta_15") | L("fiesta_18") | L("cumple_infantil") | L("egresados"))),
-        salience=10
+        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and "alcohol" in str(p).lower()))),
+        NOT(ExclusionAlcohol(activa=True)),
+        salience=10,
     )
     def R35_alcohol_por_vaso(self):
         self.declare(BebidasSeleccionadas(detalle="bebidas alcoholicas servidas unicamente por vaso"))
 
     # R36: Bebidas alcohólicas + servicio de cena entonces considerar vino para plato principal
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref),
-        TEST(lambda pref: pref and "alcohol" in pref.lower()),
+        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and "alcohol" in str(p).lower()))),
         SolicitudServicios(servicio_comida=True),
-        NOT(TipoEventoIdentificado(tipo=L("fiesta_15") | L("fiesta_18") | L("cumple_infantil") | L("egresados"))),
-        salience=10
+        NOT(ExclusionAlcohol(activa=True)),
+        salience=10,
     )
     def R36_vino_en_cena(self):
         self.declare(BebidasSeleccionadas(detalle="considerar vino para acompanar el plato principal"))
@@ -1192,27 +1192,33 @@ class ReglasBebidas:
     def R37_bebida_por_cantidad(self):
         self.declare(ModalidadServicioBebidas(
             modalidad="por_cantidad",
-            detalle="avisar que se serviran unicamente las cantidades de bebidas acordadas"
+            detalle="avisar que se serviran unicamente las cantidades de bebidas acordadas",
         ))
 
     # R38: Preferencias de bebidas entonces considerarlas en la selección
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref),
-        TEST(lambda pref: pref and pref != "Sin preferencias particulares"),
-        salience=10
+        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and p != "Sin preferencias particulares"))),
+        salience=10,
     )
     def R38_preferencias_bebidas(self, pref):
         self.declare(BebidasSeleccionadas(detalle=f"considerar preferencia del cliente: {pref}"))
 
-    # R39: Fiesta de 15, 18, infantil o egresados entonces excluir alcohol
-    @Rule(TipoEventoIdentificado(tipo=L("fiesta_15") | L("fiesta_18") | L("cumple_infantil") | L("egresados")),
-          salience=30)
+    # R39: Fiesta de 15, 18, infantil o egresados entonces excluir alcohol (hecho inferido ExclusionAlcohol)
+    @Rule(
+        TipoEventoIdentificado(tipo=L("fiesta_15") | L("fiesta_18") | L("cumple_infantil") | L("egresados")),
+        NOT(ExclusionAlcohol(activa=True)),
+        salience=30,
+    )
     def R39_excluir_alcohol(self):
+        self.declare(ExclusionAlcohol(activa=True))
         self.declare(BebidasSeleccionadas(detalle="excluir todas las bebidas alcoholicas de la propuesta"))
+
 
 print("Bloque ReglasBebidas cargado.")
 
-#Reglas de Contratacion + R33b a R33f y R40 a R42:
+
+# Reglas de Contratacion + R33b a R33f y R40 a R42
+
 def _resolver_etiqueta_componente(etiqueta: str, propuesta: str) -> tuple[str, str] | None:
     """Mapea la etiqueta indicada por el cliente a (componente_logico, categoria_csv)."""
     norm = _normalizar_texto(etiqueta).replace("_", " ")
@@ -1238,8 +1244,6 @@ def _resolver_etiqueta_componente(etiqueta: str, propuesta: str) -> tuple[str, s
 
 
 def _etiquetas_disponibles(propuesta: str) -> list[str]:
-    if propuesta == "lunch":
-        return ["recepcion", "entrada", "plato_principal", "postre", "mesa_dulce", "pata_flambeada", "bebida"]
     return ["recepcion", "entrada", "plato_principal", "postre", "mesa_dulce", "pata_flambeada", "bebida"]
 
 
@@ -1247,40 +1251,23 @@ def _filtrar_opciones_por_restricciones(
     items: list[dict],
     cat_csv: str,
     restricciones: set[str],
-    tipo_evento: str,
+    excluir_alcohol: bool,
 ) -> tuple[list[dict], str]:
     """Filtra o adapta las opciones de menu_catering.csv segun las restricciones activas."""
     candidatos = list(items)
-    if cat_csv == "bebida" and tipo_evento in EVENTOS_SIN_ALCOHOL:
-        candidatos = [
-            it for it in candidatos
-            if _normalizar_texto(it.get("nombre", "")) not in BEBIDAS_ALCOHOLICAS
-        ]
-
-    if not restricciones or cat_csv == "bebida":
-        nota = "Sin restricciones alimentarias cargadas." if not restricciones else "Bebidas compatibles con restricciones cargadas."
-        if cat_csv == "bebida" and tipo_evento in EVENTOS_SIN_ALCOHOL:
+    if cat_csv == "bebida":
+        if excluir_alcohol:
+            candidatos = [
+                it for it in candidatos
+                if _normalizar_texto(it.get("nombre", "")) not in BEBIDAS_ALCOHOLICAS
+            ]
+        nota = "Bebidas compatibles con restricciones cargadas." if restricciones else "Sin restricciones alimentarias cargadas."
+        if excluir_alcohol:
             nota += " Se excluyen bebidas alcohólicas por tipo de evento."
         return candidatos, nota
 
-    incompatibles_por_rest = {
-        "vegana": (
-            "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa",
-            "napolitana", "queso", "crema", "flan", "budin", "casata", "tiramisu",
-            "mousse", "trifle", "masas", "mesa dulce", "helado", "canasta de chocolate",
-        ),
-        "vegetariana": (
-            "pollo", "carne", "vittel", "lengua", "jamon", "pata", "hamburguesa", "napolitana",
-        ),
-        "celiaquia": (
-            "empanada", "pizzeta", "sandwich", "arrollad", "canasta", "bolsito",
-            "napolitana", "masas", "budin", "trifle", "hamburguesa",
-        ),
-        "lactosa": (
-            "queso", "crema", "napolitana", "casata", "trifle", "canasta de chocolate",
-            "helado", "tiramisu", "mousse", "flan", "budin", "masas", "mesa dulce",
-        ),
-    }
+    if not restricciones:
+        return candidatos, "Sin restricciones alimentarias cargadas."
 
     aptas = []
     adaptables = []
@@ -1290,7 +1277,7 @@ def _filtrar_opciones_por_restricciones(
         if "otros a eleccion" in nombre_norm:
             continue
         es_incomp = any(
-            any(kw in nombre_norm for kw in incompatibles_por_rest.get(r, ()))
+            any(kw in nombre_norm for kw in INCOMPATIBILIDADES_RESTRICCION.get(r, ()))
             for r in restricciones
         )
         if es_incomp:
@@ -1300,15 +1287,52 @@ def _filtrar_opciones_por_restricciones(
 
     otros = [it for it in candidatos if "otros a eleccion" in _normalizar_texto(it.get("nombre", ""))]
     if aptas:
-        resultado = aptas + otros
-        nota = f"Opciones filtradas compatibles con: {etiqueta_rest}."
-    else:
-        resultado = adaptables + (otros or [{"propuesta": "", "categoria": cat_csv, "nombre": f"Menú especial ({etiqueta_rest})", "precio_plato": None}])
-        nota = f"Las opciones base requieren preparación especial para: {etiqueta_rest}."
-    return resultado, nota
+        return aptas + otros, f"Opciones filtradas compatibles con: {etiqueta_rest}."
+    return (
+        adaptables + (otros or [{"propuesta": "", "categoria": cat_csv, "nombre": f"Menú especial ({etiqueta_rest})", "precio_plato": None}]),
+        f"Las opciones base requieren preparación especial para: {etiqueta_rest}.",
+    )
 
 
 class ReglasContratacion:
+
+    def _restricciones_activas(self) -> set[str]:
+        return {
+            f.get("tipo") for f in self.facts.values()
+            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
+        }
+
+    def _alcohol_excluido(self) -> bool:
+        return any(
+            isinstance(f, ExclusionAlcohol) and f.get("activa")
+            for f in self.facts.values()
+        )
+
+    def _limpiar_pregunta_pendiente(self):
+        for fact in list(self.facts.values()):
+            if isinstance(fact, OpcionesReemplazoEtiqueta) and fact.get("etiqueta") == "pendiente":
+                self.retract(fact)
+
+    def _actualizar_totales_con_delta(self, delta: float, nuevo_costo_beb: float | None = None):
+        if nuevo_costo_beb is None:
+            for hecho in list(self.facts.values()):
+                if isinstance(hecho, CostoTotalComida):
+                    self.modify(hecho, importe=float(hecho.get("importe") or 0) + delta)
+        else:
+            for hecho in list(self.facts.values()):
+                if isinstance(hecho, CostoBebidas):
+                    self.modify(hecho, importe=nuevo_costo_beb)
+
+        for hecho in list(self.facts.values()):
+            if isinstance(hecho, PresupuestoTotalEstimado):
+                self.modify(hecho, importe=float(hecho.get("importe") or 0) + delta)
+            elif isinstance(hecho, PropuestaFinal):
+                total_nuevo = float(hecho.get("presupuesto_total") or 0) + delta
+                if nuevo_costo_beb is None:
+                    c_beb = float(hecho.get("presupuesto_bebidas") or 0)
+                    self.modify(hecho, presupuesto_menu=total_nuevo - c_beb, presupuesto_total=total_nuevo)
+                else:
+                    self.modify(hecho, presupuesto_bebidas=nuevo_costo_beb, presupuesto_total=total_nuevo)
 
     # R33b: Registrar aceptación del cliente sobre la propuesta presentada y validada
     @Rule(
@@ -1345,40 +1369,63 @@ class ReglasContratacion:
         salience=5,
     )
     def R33d_preguntar_etiqueta_no_gustada(self, propuesta):
-        restricciones = sorted({
-            f.get("tipo") for f in self.facts.values()
-            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
-        })
-        etiquetas = _etiquetas_disponibles(propuesta)
+        restricciones = sorted(self._restricciones_activas())
         self.declare(OpcionesReemplazoEtiqueta(
             etiqueta="pendiente",
             etiqueta_solicitada="pendiente",
             propuesta=propuesta,
-            opciones=", ".join(etiquetas),
+            opciones=", ".join(_etiquetas_disponibles(propuesta)),
             restricciones=", ".join(restricciones) if restricciones else "ninguna",
             nota_adaptacion="Indique la etiqueta que desea modificar para filtrar opciones según sus restricciones.",
             pregunta="¿Cuál es la etiqueta de la propuesta que no le gustó?",
+        ))
+
+    # R33e_bebidas: Caso especial — cliente indica "bebida/s": preguntar seleccion multiple
+    @Rule(
+        EstadoProceso(propuesta_rechazada=True),
+        PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
+        SolicitudCambioEtiqueta(
+            etiqueta=MATCH.etiq & TEST(lambda e: "bebida" in _normalizar_texto(e)),
+            opcion_elegida="",
+        ),
+        NOT(OpcionesReemplazoEtiqueta(etiqueta_solicitada=MATCH.etiq)),
+        salience=12,
+    )
+    def R33e_bebidas_preguntar_seleccion(self, propuesta, etiq):
+        self._limpiar_pregunta_pendiente()
+        restricciones = sorted(self._restricciones_activas())
+        rest_txt = ", ".join(restricciones) if restricciones else "ninguna"
+        excluir_alcohol = self._alcohol_excluido()
+
+        items_bebida = _obtener_bebidas_catalogo(self.facts, propuesta, excluir_alcohol)
+        nombres = [it["nombre"] for it in items_bebida if it.get("nombre")]
+        nota = "Se excluyen bebidas alcohólicas por tipo de evento." if excluir_alcohol else "Bebidas disponibles según el catálogo."
+
+        self.declare(OpcionesReemplazoEtiqueta(
+            etiqueta="bebida",
+            etiqueta_solicitada=etiq,
+            propuesta=propuesta,
+            opciones=", ".join(nombres),
+            restricciones=rest_txt,
+            nota_adaptacion=nota,
+            pregunta="¿Con cuáles bebidas le gustaría quedarse? (ingrese una o varias separadas por coma):",
+            seleccion_multiple=True,
         ))
 
     # R33e: Cuando indica la etiqueta que no le gusta, deducir opciones segun restricciones cargadas
     @Rule(
         EstadoProceso(propuesta_rechazada=True),
         PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
-        Evento(tipo=MATCH.tipo_evento),
-        SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=""),
+        SolicitudCambioEtiqueta(
+            etiqueta=MATCH.etiq & TEST(lambda e: "bebida" not in _normalizar_texto(e)),
+            opcion_elegida="",
+        ),
         NOT(OpcionesReemplazoEtiqueta(etiqueta_solicitada=MATCH.etiq)),
         salience=10,
     )
-    def R33e_ofrecer_opciones_por_etiqueta(self, propuesta, tipo_evento, etiq):
-        # Retractar pregunta pendiente previa si existe
-        for fact in list(self.facts.values()):
-            if isinstance(fact, OpcionesReemplazoEtiqueta) and fact.get("etiqueta") == "pendiente":
-                self.retract(fact)
-
-        restricciones = {
-            f.get("tipo") for f in self.facts.values()
-            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
-        }
+    def R33e_ofrecer_opciones_por_etiqueta(self, propuesta, etiq):
+        self._limpiar_pregunta_pendiente()
+        restricciones = self._restricciones_activas()
         rest_txt = ", ".join(sorted(restricciones)) if restricciones else "ninguna"
 
         resuelto = _resolver_etiqueta_componente(etiq, propuesta)
@@ -1406,13 +1453,14 @@ class ReglasContratacion:
         elif comp_logico == "pata_flambeada":
             items_cat = [it for it in items_cat if "pata" in _normalizar_texto(it.get("nombre", ""))]
 
-        filtrados, nota = _filtrar_opciones_por_restricciones(items_cat, cat_csv, restricciones, tipo_evento)
-        nombres = [it["nombre"] for it in filtrados]
+        filtrados, nota = _filtrar_opciones_por_restricciones(
+            items_cat, cat_csv, restricciones, self._alcohol_excluido()
+        )
         self.declare(OpcionesReemplazoEtiqueta(
             etiqueta=comp_logico,
             etiqueta_solicitada=etiq,
             propuesta=propuesta,
-            opciones=", ".join(nombres),
+            opciones=", ".join(it["nombre"] for it in filtrados),
             restricciones=rest_txt,
             nota_adaptacion=nota,
             pregunta=f"Elija una nueva opción para '{comp_logico}' (restricciones: {rest_txt}):",
@@ -1422,10 +1470,12 @@ class ReglasContratacion:
     @Rule(
         AS.est_rech << EstadoProceso(propuesta_rechazada=True),
         AS.resp << RespuestaCliente(acepta=False),
-        AS.sol << SolicitudCambioEtiqueta(etiqueta=MATCH.etiq, opcion_elegida=MATCH.elegida),
+        AS.sol << SolicitudCambioEtiqueta(
+            etiqueta=MATCH.etiq,
+            opcion_elegida=MATCH.elegida & TEST(lambda e: bool(e and str(e).strip())),
+        ),
         PropuestaCateringSeleccionada(propuesta=MATCH.propuesta),
         Evento(invitados=MATCH.invitados),
-        TEST(lambda elegida: bool(elegida and str(elegida).strip())),
         salience=15,
     )
     def R33f_aplicar_reemplazo_etiqueta(self, est_rech, resp, sol, etiq, elegida, propuesta, invitados):
@@ -1443,9 +1493,39 @@ class ReglasContratacion:
             }
 
             if comp_logico == "bebida":
+                bebidas_elegidas = [b.strip() for b in opcion.split(",") if b.strip()]
+                items_bebida = _obtener_bebidas_catalogo(
+                    self.facts, propuesta, self._alcohol_excluido()
+                )
+                nombres_validos = {_normalizar_texto(it.get("nombre", "")) for it in items_bebida}
+                bebidas_validadas = [
+                    b for b in bebidas_elegidas
+                    if _normalizar_texto(b) in nombres_validos
+                    or any(_normalizar_texto(b) in nv for nv in nombres_validos)
+                ] or bebidas_elegidas
+
                 for f in list(self.facts.values()):
-                    if isinstance(f, BebidasSeleccionadas) and str(f.get("detalle", "")).startswith("Opciones"):
-                        self.modify(f, detalle=f"Bebida elegida por el cliente ({propuesta}): {opcion}")
+                    if isinstance(f, BebidasSeleccionadas):
+                        self.retract(f)
+                self.declare(BebidasSeleccionadas(
+                    detalle=f"Bebidas elegidas por el cliente ({propuesta}): {', '.join(bebidas_validadas)}"
+                ))
+
+                precios_sel = [
+                    _precio_unitario_valido(it, 0)
+                    for b in bebidas_validadas
+                    for it in items_bebida
+                    if _normalizar_texto(it.get("nombre", "")) in _normalizar_texto(b)
+                ]
+                precios_validos = [p for p in precios_sel if p > 0]
+                if precios_validos:
+                    nuevo_costo_beb = sum(precios_validos) * invitados
+                    costo_beb_ant = next(
+                        (float(f.get("importe") or 0) for f in self.facts.values() if isinstance(f, CostoBebidas)),
+                        0.0,
+                    )
+                    self._actualizar_totales_con_delta(nuevo_costo_beb - costo_beb_ant, nuevo_costo_beb)
+
             elif comp_logico in mapa_clases:
                 cls_fact, default_unit = mapa_clases[comp_logico]
                 item_csv = next(
@@ -1458,31 +1538,18 @@ class ReglasContratacion:
                     ),
                     None,
                 )
-                precio = item_csv.get("precio_plato") if item_csv else None
-                unitario = float(precio) if (not isinstance(precio, bool) and isinstance(precio, (int, float)) and precio > 0) else default_unit
-                nuevo_costo = unitario * invitados
-
+                nuevo_costo = _precio_unitario_valido(item_csv, default_unit) * invitados
                 hecho_comp = next((f for f in self.facts.values() if isinstance(f, cls_fact)), None)
                 if hecho_comp is not None:
-                    costo_anterior = float(hecho_comp.get("costo") or 0)
-                    delta = nuevo_costo - costo_anterior
+                    delta = nuevo_costo - float(hecho_comp.get("costo") or 0)
                     self.modify(hecho_comp, descripcion=f"{opcion} (elegido por el cliente)", costo=nuevo_costo)
                     if delta != 0:
-                        for f in list(self.facts.values()):
-                            if isinstance(f, CostoTotalComida):
-                                self.modify(f, importe=float(f.get("importe") or 0) + delta)
-                            elif isinstance(f, PresupuestoTotalEstimado):
-                                self.modify(f, importe=float(f.get("importe") or 0) + delta)
-                            elif isinstance(f, PropuestaFinal):
-                                total_nuevo = float(f.get("presupuesto_total") or 0) + delta
-                                c_beb = float(f.get("presupuesto_bebidas") or 0)
-                                self.modify(f, presupuesto_menu=total_nuevo - c_beb, presupuesto_total=total_nuevo)
+                        self._actualizar_totales_con_delta(delta)
 
             self.declare(AjustePresupuestario(
-                modificaciones=f"Cliente reemplazó '{comp_logico}' por: {opcion}"
+                modificaciones=f"Cliente reemplazó '{comp_logico}' por: {opcion}",
             ))
 
-        # Limpiar rechazo y solicitudes previas para permitir re-evaluacion (Etapa 2)
         for fact in list(self.facts.values()):
             if isinstance(fact, OpcionesReemplazoEtiqueta):
                 self.retract(fact)
@@ -1490,63 +1557,60 @@ class ReglasContratacion:
         self.retract(resp)
         self.retract(est_rech)
 
-    # R40: Congelamiento de precio (requiere propuesta aceptada + presupuesto valido + 1 mes de anticipación)
+    # R40: Congelamiento de precio (requiere propuesta aceptada + 1 mes de anticipación)
     @Rule(
-        PropuestaFinal(aceptada=True),
-        EstadoValidacionPresupuestaria(valido=True),
-        RespuestaCliente(acepta=True),
-        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses),
-        TEST(lambda meses: meses >= 1),
-        salience=10
+        EstadoProceso(propuesta_aceptada=True),
+        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses & TEST(lambda m: m >= 1)),
+        salience=10,
     )
     def R40_congelamiento_precio(self):
         self.declare(EstadoProceso(
-            accion_contratacion="proceder con el adelanto por congelamiento de precio"
+            accion_contratacion="proceder con el adelanto por congelamiento de precio",
         ))
 
-    # R41: Guardar la fecha SOLO si la propuesta fue aceptada Y presupuesto valido Y hay seña o pago confirmado
+    # R41: Guardar la fecha SOLO si la propuesta fue aceptada Y hay seña o pago confirmado
     @Rule(
-        PropuestaFinal(aceptada=True, presupuesto_total=MATCH.total),
-        EstadoValidacionPresupuestaria(valido=True),
-        RespuestaCliente(acepta=True),
-        EstadoPago(estado=L("adelanto_realizado") | L("pago_confirmado"))
+        EstadoProceso(propuesta_aceptada=True),
+        PropuestaFinal(presupuesto_total=MATCH.total),
+        EstadoPago(estado=L("adelanto_realizado") | L("pago_confirmado")),
     )
     def R41_confirmar_pago_y_fecha(self, total):
         self.declare(EstadoProceso(
             fecha_reservada=True,
-            accion_contratacion=f"seña/pago confirmado sobre ${total}: fecha del evento guardada"
+            accion_contratacion=f"seña/pago confirmado sobre ${total}: fecha del evento guardada",
         ))
 
-    # R41b: Si acepto con presupuesto valido pero el pago sigue pendiente entonces NO reservar fecha aun
+    # R41b: Si acepto pero el pago sigue pendiente entonces NO reservar fecha aun
     @Rule(
-        PropuestaFinal(aceptada=True, presupuesto_total=MATCH.total),
-        EstadoValidacionPresupuestaria(valido=True),
-        RespuestaCliente(acepta=True),
-        EstadoPago(estado="pendiente")
+        EstadoProceso(propuesta_aceptada=True),
+        PropuestaFinal(presupuesto_total=MATCH.total),
+        EstadoPago(estado="pendiente"),
     )
     def R41b_esperando_sena(self, total):
         self.declare(EstadoProceso(
             fecha_reservada=False,
-            accion_contratacion=f"propuesta aceptada (${total}), pero falta la seña: fecha aun no reservada"
+            accion_contratacion=f"propuesta aceptada (${total}), pero falta la seña: fecha aun no reservada",
         ))
 
     # R42: Modificacion de menu o bebidas con menos de 1 mes entonces aplicar recargo
     @Rule(
         ModificacionContratacion(
             tipo_modificacion=L("menu") | L("bebidas"),
-            dias_antes_evento=MATCH.dias
+            dias_antes_evento=MATCH.dias & TEST(lambda d: d < 30),
         ),
-        TEST(lambda dias: dias < 30),
-        salience=30
+        salience=30,
     )
     def R42_recargo_modificacion(self, dias):
         self.declare(EstadoProceso(
-            recargo=f"aplicar recargo por reposicion y perdida de materia prima (modificacion a {dias} dias del evento)"
+            recargo=f"aplicar recargo por reposicion y perdida de materia prima (modificacion a {dias} dias del evento)",
         ))
+
 
 print("Bloque ReglasContratacion cargado.")
 
-#Motor de Inferencia
+
+# Motor de Inferencia
+
 class MotorMenu(
     ReglasRecepcion,
     ReglasArmadoMenu,
@@ -1555,7 +1619,7 @@ class MotorMenu(
     ReglasAjusteYPropuesta,
     ReglasBebidas,
     ReglasContratacion,
-    KnowledgeEngine
+    KnowledgeEngine,
 ):
     def __init__(self, ruta_csv: Path | str | None = None):
         super().__init__()
