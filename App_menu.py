@@ -4,6 +4,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -20,11 +21,13 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSpinBox,
     QSplitter,
     QStackedWidget,
     QTabWidget,
+    QTextBrowser,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -144,10 +147,10 @@ class VistaArbolDecisiones(QWidget):
 
         barra = QHBoxLayout()
         for nombre, clave in [
-            ("Iniciales", "inicial"),
-            ("Intermedios", "intermedio"),
-            ("Finales", "final"),
-            ("Alerta / Bloqueo", "alerta"),
+            ("Regla / Inferencia", "inicial"),
+            ("Ajuste / Recorte", "intermedio"),
+            ("Propuesta / Cierre", "final"),
+            ("Alerta / Rechazo", "alerta"),
         ]:
             bg, border, fg = self.PALETA[clave]
             badge = QLabel(f"  {nombre}  ")
@@ -178,374 +181,196 @@ class VistaArbolDecisiones(QWidget):
         if not rect.isNull():
             self.view.fitInView(rect.adjusted(-30, -30, 30, 30), Qt.AspectRatioMode.KeepAspectRatio)
 
-    def actualizar_arbol(self, hechos):
+    def actualizar_arbol(self, hechos, traza_detallada=None):
+        """Renderiza las reglas disparadas como un diagrama de secuencia."""
         self.scene.clear()
+        traza = traza_detallada or []
 
-        def obtener(clase):
-            return [h for h in hechos if isinstance(h, clase)]
+        font_header = QFont("Segoe UI", 11, QFont.Weight.Bold)
+        font_rule = QFont("Segoe UI", 10, QFont.Weight.Bold)
+        font_detail = QFont("Segoe UI", 9)
 
-        def resumir(texto, max_len=34):
+        if not traza:
+            t = self.scene.addSimpleText("Ejecutá la inferencia para ver el diagrama de secuencia de reglas.", font_header)
+            t.setBrush(QBrush(QColor("#64748b")))
+            t.setPos(20, 20)
+            self.ajustar_vista()
+            return
+
+        def resumir(texto, max_len=46):
             texto = str(texto).replace("\n", " ")
             return texto if len(texto) <= max_len else texto[: max_len - 3] + "..."
 
-        col0, col1, col2, col3 = [], [], [], []
-
-        disp = obtener(DisponibilidadFecha)
-        if disp:
-            col0.append((
-                "disponibilidad", "DisponibilidadFecha",
-                f"confirmados: {disp[0].get('eventos_confirmados')}", "inicial", str(dict(disp[0]))
-            ))
-
-        evs = obtener(Evento)
-        if evs:
-            e = evs[0]
-            col0.append((
-                "evento", "Evento",
-                f"{e.get('tipo')} | {e.get('invitados')} inv. ({e.get('mes')})", "inicial", str(dict(e))
-            ))
-
-        srvs = obtener(SolicitudServicios)
-        if srvs:
-            s = srvs[0]
-            activos = [
-                k.replace("servicio_", "")
-                for k in ("servicio_comida", "servicio_bebidas", "servicio_completo")
-                if s.get(k)
-            ]
-            col0.append((
-                "solicitud", "SolicitudServicios",
-                ", ".join(activos) or "ninguno", "inicial", str(dict(s))
-            ))
-
-        mod_m = obtener(ModalidadMenu)
-        if mod_m:
-            col0.append((
-                "modalidad_menu", "ModalidadMenu",
-                f"modalidad: {mod_m[0].get('modalidad')}", "inicial", str(dict(mod_m[0]))
-            ))
-
-        restr = obtener(RestriccionAlimentaria)
-        if restr:
-            tipos = ", ".join(r.get("tipo", "") for r in restr)
-            col0.append((
-                "restricciones", "RestriccionAlimentaria",
-                resumir(tipos), "inicial", "\n".join(str(dict(r)) for r in restr)
-            ))
-
-        prefs = obtener(PreferenciasGastronomicas)
-        if prefs:
-            p = prefs[0]
-            menu_esp = p.get("menu_especial") or "sin especificar"
-            col0.append((
-                "menu_especial", "PreferenciasGastronomicas",
-                resumir(menu_esp), "inicial", str(dict(p))
-            ))
-
-        ped_b = obtener(PedidoBebidas)
-        if ped_b:
-            col0.append((
-                "pedido_bebidas", "PedidoBebidas",
-                f"modalidad: {ped_b[0].get('modalidad')}", "inicial", str(dict(ped_b[0]))
-            ))
-
-        pres_c = obtener(PresupuestoCliente)
-        if pres_c:
-            col0.append((
-                "presupuesto_cliente", "PresupuestoCliente",
-                f"${pres_c[0].get('disponible'):,.0f}", "inicial", str(dict(pres_c[0]))
-            ))
-
-        resp_c = obtener(RespuestaCliente)
-        if resp_c:
-            col0.append((
-                "respuesta_cliente", "RespuestaCliente",
-                f"acepta: {'Sí' if resp_c[0].get('acepta') else 'No'}", "inicial", str(dict(resp_c[0]))
-            ))
-
-        cong = obtener(CongelamientoPrecio)
-        if cong:
-            c = cong[0]
-            col0.append((
-                "congelamiento", "CongelamientoPrecio",
-                f"acordado: {'Sí' if c.get('acordado') else 'No'} ({c.get('meses_anticipacion')}m)",
-                "inicial", str(dict(c))
-            ))
-
-        pago = obtener(EstadoPago)
-        if pago:
-            col0.append((
-                "estado_pago", "EstadoPago",
-                f"{pago[0].get('estado')}", "inicial", str(dict(pago[0]))
-            ))
-
-        mod_c = obtener(ModificacionContratacion)
-        if mod_c:
-            mc = mod_c[0]
-            col0.append((
-                "modificacion", "ModificacionContratacion",
-                f"{mc.get('tipo_modificacion')} ({mc.get('dias_antes_evento')}d)",
-                "inicial", str(dict(mc))
-            ))
-
-        estados = obtener(EstadoProceso)
-        bloqueado_fecha = any(e.get("continuar_presupuesto") is False for e in estados)
-        if estados:
-            etiqueta_est = "FECHA NO DISPONIBLE" if bloqueado_fecha else "armado_menu=True"
-            color_est = "alerta" if bloqueado_fecha else "intermedio"
-            col1.append((
-                "estado_proceso", "EstadoProceso", etiqueta_est, color_est,
-                "\n".join(str(dict(e)) for e in estados)
-            ))
-
-        srv_inc = obtener(ServicioIncluido)
-        if srv_inc:
-            col1.append((
-                "servicios", f"ServicioIncluido ({len(srv_inc)})",
-                resumir(", ".join(s.get("nombre", "") for s in srv_inc)), "intermedio",
-                "\n".join(str(dict(s)) for s in srv_inc)
-            ))
-
-        tipo_ev = obtener(TipoEventoIdentificado)
-        if tipo_ev:
-            col1.append((
-                "tipo_evento", "TipoEventoIdentificado",
-                f"{tipo_ev[0].get('tipo')}", "intermedio", str(dict(tipo_ev[0]))
-            ))
-
-        inf_ev = obtener(InferenciaEvento)
-        if inf_ev:
-            col1.append((
-                "inferencia_evento", "InferenciaEvento",
-                f"cat: {inf_ev[0].get('categoria_predominante')}", "intermedio", str(dict(inf_ev[0]))
-            ))
-
-        temp = obtener(TemporadaClimatica)
-        if temp:
-            col1.append((
-                "temporada", "TemporadaClimatica",
-                f"temporada: {temp[0].get('temporada')}", "intermedio", str(dict(temp[0]))
-            ))
-
-        alts = (
-            obtener(AlternativaVegana)
-            + obtener(AlternativaVegetariana)
-            + obtener(AlternativaSinTACC)
-            + obtener(AlternativaSinLactosa)
-        )
-        if alts:
-            nombres_alt = ", ".join(type(a).__name__.replace("Alternativa", "") for a in alts)
-            col1.append((
-                "alternativas", f"Alternativas ({len(alts)})", resumir(nombres_alt), "intermedio",
-                "\n".join(f"{type(a).__name__}: {dict(a)}" for a in alts)
-            ))
-
-        crits = obtener(CriteriosAdaptacion)
-        if crits:
-            col1.append((
-                "criterios", f"CriteriosAdaptacion ({len(crits)})",
-                resumir(crits[0].get("criterio", "")), "intermedio",
-                "\n".join(str(dict(c)) for c in crits)
-            ))
-
-        mod_beb = obtener(ModalidadServicioBebidas)
-        if mod_beb:
-            col1.append((
-                "mod_bebidas", "ModalidadServicioBebidas",
-                f"{mod_beb[-1].get('modalidad')}", "intermedio",
-                "\n".join(str(dict(m)) for m in mod_beb)
-            ))
-
-        beb_sel = obtener(BebidasSeleccionadas)
-        if beb_sel:
-            col1.append((
-                "bebidas_sel", f"BebidasSeleccionadas ({len(beb_sel)})",
-                resumir(beb_sel[-1].get("detalle", "")), "intermedio",
-                "\n".join(str(dict(b)) for b in beb_sel)
-            ))
-
-        comp_clases = [
-            ("Recepción", RecepcionSeleccionada),
-            ("Entrada", EntradaSeleccionada),
-            ("Principal", PlatoPrincipalSeleccionado),
-            ("Postre", PostreSeleccionado),
-            ("Mesa Dulce", MesaDulceSeleccionada),
-            ("Pata", PataFlambeadaSeleccionada),
+        orden_modulos = [
+            "Recepción",
+            "Armado Menú",
+            "Adaptación",
+            "Bebidas",
+            "Selección y Costos",
+            "Ajuste y Propuesta",
+            "Contratación",
         ]
-        comps_presentes = [(nombre, obtener(cls)[0]) for nombre, cls in comp_clases if obtener(cls)]
-        if comps_presentes:
-            desc = ", ".join(n for n, _ in comps_presentes)
-            tip = "\n".join(f"{n}: {dict(f)}" for n, f in comps_presentes)
-            col2.append((
-                "componentes_menu", f"Componentes Menú ({len(comps_presentes)}/6)",
-                resumir(desc), "intermedio", tip
-            ))
+        presentes = {paso["modulo"] for paso in traza}
+        participantes = ["Hechos Iniciales"] + [m for m in orden_modulos if m in presentes]
+        for paso in traza:
+            if paso["modulo"] not in participantes:
+                participantes.append(paso["modulo"])
 
-        c_comida = obtener(CostoTotalComida)
-        if c_comida:
-            col2.append((
-                "costo_comida", "CostoTotalComida",
-                f"${c_comida[0].get('importe'):,.0f}", "intermedio", str(dict(c_comida[0]))
-            ))
+        col_idx = {nombre: idx for idx, nombre in enumerate(participantes)}
 
-        c_beb = obtener(CostoBebidas)
-        if c_beb:
-            col2.append((
-                "costo_bebidas", "CostoBebidas",
-                f"${c_beb[0].get('importe'):,.0f}", "intermedio", str(dict(c_beb[0]))
-            ))
+        box_w, box_h = 156, 40
+        col_gap = 64
+        row_h = 56
+        top_y = 18
+        start_y = top_y + box_h + 34
+        left_margin = 24
+        bottom_y = start_y + len(traza) * row_h + 18
 
-        p_est = obtener(PresupuestoTotalEstimado)
-        if p_est:
-            col2.append((
-                "presupuesto_total", "PresupuestoTotalEstimado",
-                f"${p_est[0].get('importe'):,.0f}", "intermedio", str(dict(p_est[0]))
-            ))
+        def cx(col: int) -> float:
+            return left_margin + col * (box_w + col_gap) + box_w / 2
 
-        val_alim = obtener(EstadoValidacionAlimentaria)
-        if val_alim:
-            col2.append((
-                "val_alimentaria", "ValidaciónAlimentaria",
-                f"válido: {'Sí' if val_alim[0].get('valido') else 'No'}", "intermedio",
-                str(dict(val_alim[0]))
-            ))
+        # Dibujar líneas de vida (participantes arriba y abajo + línea punteada)
+        pen_lifeline = QPen(QColor("#cbd5e1"), 1.5, Qt.PenStyle.DashLine)
+        for idx, nombre in enumerate(participantes):
+            x_center = cx(idx)
+            x_box = x_center - box_w / 2
+            es_inicio = (idx == 0)
+            bg_hdr = "#eff6ff" if es_inicio else "#f8fafc"
+            bd_hdr = "#2563eb" if es_inicio else "#475569"
+            fg_hdr = "#1e3a8a" if es_inicio else "#0f172a"
 
-        ajustes = obtener(AjustePresupuestario)
-        if ajustes:
-            col2.append((
-                "ajustes", f"AjustePresupuestario ({len(ajustes)})",
-                resumir(ajustes[-1].get("modificaciones", "")), "alerta",
-                "\n".join(str(dict(a)) for a in ajustes)
-            ))
-
-        val_pres = obtener(EstadoValidacionPresupuestaria)
-        if val_pres:
-            ok_pres = val_pres[0].get("valido") is True
-            col2.append((
-                "val_presupuestaria", "ValidaciónPresupuestaria",
-                f"válido: {'Sí' if ok_pres else 'No'}",
-                "intermedio" if ok_pres else "alerta", str(dict(val_pres[0]))
-            ))
-
-        props = obtener(PropuestaFinal)
-        if props:
-            p = props[0]
-            col3.append((
-                "propuesta_final", "PropuestaFinal",
-                f"${p.get('presupuesto_total'):,.0f} | Aceptada: {'Sí' if p.get('aceptada') else 'No'}",
-                "final", str(dict(p))
-            ))
-
-        acciones = [e.get("accion_contratacion") for e in estados if "accion_contratacion" in e]
-        recargos = [e.get("recargo") for e in estados if "recargo" in e]
-        reservas = [e.get("fecha_reservada") for e in estados if "fecha_reservada" in e]
-        if bloqueado_fecha:
-            col3.append((
-                "resultado_final", "Resultado Final", "Bloqueado: fecha sin cupo", "alerta",
-                "R3: 2 eventos confirmados"
-            ))
-        elif val_pres and val_pres[0].get("valido") is False:
-            col3.append((
-                "resultado_final", "Resultado Final", "Presupuesto insuficiente", "alerta",
-                "R32c: revisar plato o presupuesto"
-            ))
-        elif acciones or recargos or reservas:
-            res_txt = "Fecha reservada" if (reservas and reservas[-1]) else "Pendiente de seña"
-            if recargos:
-                res_txt += " (+recargo)"
-            tip_res = "\n".join(acciones + recargos)
-            col3.append((
-                "resultado_final", "Contratación", res_txt,
-                "final" if (reservas and reservas[-1]) else "intermedio", tip_res
-            ))
-
-        columnas = [
-            ("1. Hechos Iniciales", col0),
-            ("2. Análisis y Adaptación", col1),
-            ("3. Selección, Costos y Validación", col2),
-            ("4. Hechos Finales", col3),
-        ]
-        node_w, node_h = 270, 70
-        col_gap, row_gap = 95, 22
-        top_margin, left_margin = 55, 20
-        max_rows = max((len(c[1]) for c in columnas), default=1)
-        total_h = max_rows * (node_h + row_gap)
-        posiciones = {}
-        font_header = QFont("Segoe UI", 12, QFont.Weight.Bold)
-        font_title = QFont("Segoe UI", 11, QFont.Weight.Bold)
-        font_sub = QFont("Segoe UI", 10)
-
-        for col_idx, (titulo_col, items) in enumerate(columnas):
-            x = left_margin + col_idx * (node_w + col_gap)
-            hdr = self.scene.addSimpleText(titulo_col, font_header)
-            hdr.setBrush(QBrush(QColor("#334155")))
-            hdr.setPos(x, 14)
-            if not items:
-                continue
-            col_h = len(items) * node_h + (len(items) - 1) * row_gap
-            y_start = top_margin + max(0, (total_h - col_h) / 2)
-            for row_idx, (nid, titulo, detalle, tipo, tooltip) in enumerate(items):
-                y = y_start + row_idx * (node_h + row_gap)
-                bg, border, fg = self.PALETA[tipo]
-                rect = QGraphicsRectItem(x, y, node_w, node_h)
-                rect.setBrush(QBrush(QColor(bg)))
-                rect.setPen(QPen(QColor(border), 1.6))
-                rect.setToolTip(tooltip)
-                rect.setZValue(2)
+            for y_box in (top_y, bottom_y):
+                rect = QGraphicsRectItem(x_box, y_box, box_w, box_h)
+                rect.setBrush(QBrush(QColor(bg_hdr)))
+                rect.setPen(QPen(QColor(bd_hdr), 1.6))
+                rect.setZValue(3)
                 self.scene.addItem(rect)
-                t_item = QGraphicsSimpleTextItem(titulo, rect)
-                t_item.setFont(font_title)
-                t_item.setBrush(QBrush(QColor(fg)))
-                t_item.setPos(x + 12, y + 10)
-                d_item = QGraphicsSimpleTextItem(detalle, rect)
-                d_item.setFont(font_sub)
-                d_item.setBrush(QBrush(QColor("#1e293b")))
-                d_item.setPos(x + 12, y + 36)
-                posiciones[nid] = (x, y, border)
+                lbl = QGraphicsSimpleTextItem(nombre, rect)
+                lbl.setFont(font_header)
+                lbl.setBrush(QBrush(QColor(fg_hdr)))
+                br = lbl.boundingRect()
+                lbl.setPos(x_box + (box_w - br.width()) / 2, y_box + (box_h - br.height()) / 2)
 
-        aristas = [
-            ("disponibilidad", "estado_proceso"),
-            ("solicitud", "servicios"), ("solicitud", "estado_proceso"), ("solicitud", "costo_bebidas"),
-            ("evento", "tipo_evento"), ("evento", "temporada"), ("evento", "costo_comida"), ("evento", "costo_bebidas"),
-            ("estado_proceso", "tipo_evento"), ("estado_proceso", "temporada"),
-            ("estado_proceso", "componentes_menu"), ("estado_proceso", "resultado_final"),
-            ("tipo_evento", "inferencia_evento"), ("tipo_evento", "bebidas_sel"),
-            ("inferencia_evento", "criterios"), ("inferencia_evento", "componentes_menu"),
-            ("temporada", "criterios"), ("modalidad_menu", "criterios"),
-            ("menu_especial", "criterios"), ("menu_especial", "componentes_menu"),
-            ("restricciones", "alternativas"),
-            ("pedido_bebidas", "mod_bebidas"), ("pedido_bebidas", "bebidas_sel"), ("pedido_bebidas", "costo_bebidas"),
-            ("componentes_menu", "costo_comida"), ("componentes_menu", "val_alimentaria"),
-            ("componentes_menu", "presupuesto_total"),
-            ("bebidas_sel", "presupuesto_total"), ("costo_comida", "presupuesto_total"),
-            ("costo_bebidas", "presupuesto_total"),
-            ("presupuesto_total", "ajustes"), ("presupuesto_total", "val_presupuestaria"),
-            ("presupuesto_total", "propuesta_final"),
-            ("presupuesto_cliente", "ajustes"), ("presupuesto_cliente", "val_presupuestaria"),
-            ("presupuesto_cliente", "propuesta_final"),
-            ("ajustes", "val_presupuestaria"), ("ajustes", "propuesta_final"),
-            ("val_alimentaria", "propuesta_final"),
-            ("val_presupuestaria", "propuesta_final"), ("val_presupuestaria", "resultado_final"),
-            ("propuesta_final", "resultado_final"),
-            ("respuesta_cliente", "propuesta_final"), ("respuesta_cliente", "resultado_final"),
-            ("estado_pago", "resultado_final"), ("congelamiento", "resultado_final"),
-            ("modificacion", "resultado_final"),
-        ]
-        pen_edge = QPen(QColor("#94a3b8"), 1.3)
-        for src, dst in aristas:
-            if src not in posiciones or dst not in posiciones:
-                continue
-            sx, sy, _ = posiciones[src]
-            dx, dy, _ = posiciones[dst]
-            p1 = QPointF(sx + node_w, sy + node_h / 2)
-            p2 = QPointF(dx, dy + node_h / 2)
-            mid_x = (p1.x() + p2.x()) / 2
-            path = QPainterPath(p1)
-            path.cubicTo(QPointF(mid_x, p1.y()), QPointF(mid_x, p2.y()), p2)
-            item_path = QGraphicsPathItem(path)
-            item_path.setPen(pen_edge)
-            item_path.setZValue(1)
-            self.scene.addItem(item_path)
+            line_path = QPainterPath(QPointF(x_center, top_y + box_h))
+            line_path.lineTo(QPointF(x_center, bottom_y))
+            line_item = QGraphicsPathItem(line_path)
+            line_item.setPen(pen_lifeline)
+            line_item.setZValue(1)
+            self.scene.addItem(line_item)
+
+        hechos_iniciales = {
+            "Evento", "DisponibilidadFecha", "SolicitudServicios", "ModalidadMenu",
+            "RestriccionAlimentaria", "PreferenciasGastronomicas", "PedidoBebidas",
+            "PresupuestoCliente", "RespuestaCliente", "CongelamientoPrecio",
+            "EstadoPago", "ModificacionContratacion",
+        }
+        reglas_alerta = {
+            "R3_fecha_no_disponible",
+            "R32c_presupuesto_insuficiente",
+            "R33c_registrar_rechazo",
+            "R42_recargo_modificacion",
+        }
+        reglas_final = {
+            "R33_presentar_propuesta_final",
+            "R33b_registrar_aceptacion",
+            "R41_confirmar_pago_y_fecha",
+        }
+
+        prev_col = 0
+        for row_i, paso in enumerate(traza):
+            y = start_y + row_i * row_h
+            regla = paso["regla"]
+            modulo = paso["modulo"]
+            dst_col = col_idx[modulo]
+
+            entradas = paso.get("hechos_entrada", [])
+            if row_i == 0 or (entradas and all(h in hechos_iniciales for h in entradas)):
+                src_col = 0
+            else:
+                src_col = prev_col
+
+            if regla in reglas_alerta:
+                tipo_color = "alerta"
+            elif regla in reglas_final:
+                tipo_color = "final"
+            elif modulo == "Ajuste y Propuesta":
+                tipo_color = "intermedio"
+            else:
+                tipo_color = "inicial"
+
+            bg, border, fg = self.PALETA[tipo_color]
+            tooltip = paso.get("tooltip", "")
+
+            # Barra de activación en la línea de vida destino
+            x_dst = cx(dst_col)
+            act_rect = QGraphicsRectItem(x_dst - 5, y - 10, 10, 26)
+            act_rect.setBrush(QBrush(QColor(bg)))
+            act_rect.setPen(QPen(QColor(border), 1.4))
+            act_rect.setToolTip(tooltip)
+            act_rect.setZValue(4)
+            self.scene.addItem(act_rect)
+
+            pen_msg = QPen(QColor(border), 1.8)
+            x_src = cx(src_col)
+
+            if src_col == dst_col:
+                # Auto-llamada (loop a la derecha de la línea de vida)
+                loop_w, loop_h = 34, 18
+                p_start = QPointF(x_dst + 5, y - 4)
+                p_end = QPointF(x_dst + 5, y + loop_h - 4)
+                path = QPainterPath(p_start)
+                path.lineTo(x_dst + 5 + loop_w, y - 4)
+                path.lineTo(x_dst + 5 + loop_w, y + loop_h - 4)
+                path.lineTo(p_end)
+                # Punta de flecha hacia la izquierda
+                path.moveTo(p_end)
+                path.lineTo(p_end.x() + 7, p_end.y() - 4)
+                path.moveTo(p_end)
+                path.lineTo(p_end.x() + 7, p_end.y() + 4)
+                item_arrow = QGraphicsPathItem(path)
+                item_arrow.setPen(pen_msg)
+                item_arrow.setToolTip(tooltip)
+                item_arrow.setZValue(3)
+                self.scene.addItem(item_arrow)
+
+                lbl_x = x_dst + 12
+                lbl_y = y - 24
+            else:
+                # Flecha horizontal entre src_col y dst_col
+                dir_x = 1 if dst_col > src_col else -1
+                x1 = x_src + 5 * dir_x
+                x2 = x_dst - 6 * dir_x
+                path = QPainterPath(QPointF(x1, y))
+                path.lineTo(QPointF(x2, y))
+                # Punta de flecha
+                path.moveTo(QPointF(x2, y))
+                path.lineTo(QPointF(x2 - 8 * dir_x, y - 4.5))
+                path.moveTo(QPointF(x2, y))
+                path.lineTo(QPointF(x2 - 8 * dir_x, y + 4.5))
+                item_arrow = QGraphicsPathItem(path)
+                item_arrow.setPen(pen_msg)
+                item_arrow.setToolTip(tooltip)
+                item_arrow.setZValue(3)
+                self.scene.addItem(item_arrow)
+
+                lbl_x = min(x1, x2) + 10
+                lbl_y = y - 20
+
+            titulo_msg = f"[{paso['orden']}] {regla}"
+            t_item = self.scene.addSimpleText(titulo_msg, font_rule)
+            t_item.setBrush(QBrush(QColor(fg)))
+            t_item.setPos(lbl_x, lbl_y)
+            t_item.setToolTip(tooltip)
+            t_item.setZValue(5)
+
+            det_txt = resumir(paso.get("detalle", ""))
+            d_item = self.scene.addSimpleText(det_txt, font_detail)
+            d_item.setBrush(QBrush(QColor("#475569")))
+            d_item.setPos(lbl_x, y + 4)
+            d_item.setToolTip(tooltip)
+            d_item.setZValue(5)
+
+            prev_col = dst_col
 
         self.ajustar_vista()
 
@@ -557,9 +382,10 @@ class VistaArbolDecisiones(QWidget):
 class VentanaSistemaExperto(QMainWindow):
 
     TITULOS_PASOS = [
-        "Paso 1 de 3 — Evento y Disponibilidad",
-        "Paso 2 de 3 — Menú, Restricciones y Bebidas",
-        "Paso 3 de 3 — Propuesta, Modificación y Contratación",
+        "Paso 1 de 4 — Evento y Disponibilidad",
+        "Paso 2 de 4 — Menú, Restricciones y Bebidas",
+        "Paso 3 de 4 — Aceptar o Rechazar Propuesta",
+        "Paso 4 de 4 — Contratación",
     ]
 
     MESES = (
@@ -584,6 +410,12 @@ class VentanaSistemaExperto(QMainWindow):
         self._motor_ninos: MotorMenu | None = None
         self._motor_adultos: MotorMenu | None = None
         self._es_diferenciado_activo: bool = False
+
+        # Estructuras para proteger cambios del usuario al re-ejecutar inferencia
+        self._overrides_componentes: dict[str, str] = {}
+        self._quitar_componentes: set[str] = set()
+        self._bebidas_seleccionadas: list[str] = []
+
         self._aplicar_estilos_accesibles()
         self._construir_ui()
         self.cargar_caso_base()
@@ -616,9 +448,33 @@ class VentanaSistemaExperto(QMainWindow):
                 color: #1e293b;
                 background-color: #ffffff;
             }
-            QLabel, QCheckBox {
+            QLabel, QCheckBox, QRadioButton {
                 background-color: transparent;
                 color: #0f172a;
+            }
+            QCheckBox {
+                spacing: 8px;
+                padding: 4px 2px;
+                font-size: 14px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+                border: 2px solid #334155;
+                border-radius: 4px;
+                background-color: #ffffff;
+            }
+            QCheckBox::indicator:hover {
+                border: 2px solid #2563eb;
+                background-color: #eff6ff;
+            }
+            QCheckBox::indicator:checked {
+                border: 2px solid #1d4ed8;
+                background-color: #2563eb;
+            }
+            QCheckBox::indicator:disabled {
+                border: 2px solid #cbd5e1;
+                background-color: #f1f5f9;
             }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
                 background-color: #ffffff;
@@ -634,11 +490,6 @@ class VentanaSistemaExperto(QMainWindow):
                 color: #0f172a;
                 selection-background-color: #2563eb;
                 selection-color: #ffffff;
-            }
-            QCheckBox {
-                spacing: 8px;
-                padding: 3px 0;
-                font-size: 14px;
             }
             QPushButton {
                 background-color: #f1f5f9;
@@ -782,7 +633,7 @@ class VentanaSistemaExperto(QMainWindow):
         lay_ev.addRow("Eventos en la fecha:", self.cmb_disp_fecha)
         self.stack_pasos.addWidget(envolver_scroll(grp_evento))
 
-        # ── Paso 2: Menú, Restricciones y Bebidas (juntos) ──
+        # ── Paso 2: Menú, Restricciones y Bebidas (juntos, sin botón Continuar) ──
         grp_paso2 = QGroupBox("2. Comida (Menú y Restricciones) y Bebidas")
         lay_p2 = QFormLayout(grp_paso2)
         lay_p2.setVerticalSpacing(10)
@@ -832,9 +683,13 @@ class VentanaSistemaExperto(QMainWindow):
         lay_p2.addRow("Modalidad bebidas:", self.cmb_mod_bebidas)
         self.stack_pasos.addWidget(envolver_scroll(grp_paso2))
 
-        # ── Paso 3: Confirmación/Rechazo de propuesta y Contratación ──
+        # ── Paso 3: Aceptar o Rechazar Propuesta ──
         self._widget_paso3 = self._crear_paso3()
         self.stack_pasos.addWidget(envolver_scroll(self._widget_paso3))
+
+        # ── Paso 4: Contratación ──
+        self._widget_paso4 = self._crear_paso4()
+        self.stack_pasos.addWidget(envolver_scroll(self._widget_paso4))
 
         # Barra de navegación
         nav_pasos = QHBoxLayout()
@@ -843,6 +698,7 @@ class VentanaSistemaExperto(QMainWindow):
         nav_pasos.addWidget(self.btn_anterior)
         nav_pasos.addStretch()
 
+        # Botón Continuar solo en Paso 1 (en Paso 2 se va al Paso 3 al ejecutar inferencia)
         self.btn_continuar = QPushButton("Continuar →")
         self.btn_continuar.setStyleSheet(
             "font-weight: bold; background: #2563eb; color: white; border-radius: 5px;"
@@ -864,15 +720,14 @@ class VentanaSistemaExperto(QMainWindow):
         self.tabs = QTabWidget()
         self.txt_resumen = QTextEdit()
         self.txt_resumen.setReadOnly(True)
-        self.txt_hechos = QTextEdit()
-        self.txt_hechos.setReadOnly(True)
-        self.vista_arbol = VistaArbolDecisiones()
+        self.txt_reglas_disparadas = QTextBrowser()
+        self.txt_reglas_disparadas.setOpenExternalLinks(False)
+        self.txt_reglas_disparadas.setStyleSheet("background-color: #ffffff; color: #0f172a; padding: 12px;")
 
         self.tabs.addTab(self.txt_resumen, "Resumen de Propuesta")
-        self.tabs.addTab(self.vista_arbol, "Árbol de Decisiones")
-        self.tabs.addTab(self.txt_hechos, "Hechos en Memoria (Depuración)")
+        self.tabs.addTab(self.txt_reglas_disparadas, "Reglas Disparadas")
         splitter.addWidget(self.tabs)
-        splitter.setSizes([540, 840])
+        splitter.setSizes([560, 820])
 
         self._actualizar_campos_diferenciados(self.cmb_modalidad_menu.currentText())
         self.ir_a_paso(0)
@@ -882,75 +737,143 @@ class VentanaSistemaExperto(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setSpacing(14)
 
-        # ─ 1. Confirmación o rechazo de propuesta ─
-        grp_conf = QGroupBox("A. Confirmación o Rechazo de Propuesta")
+        grp_conf = QGroupBox("3. Decisión sobre la Propuesta")
         lay_conf = QVBoxLayout(grp_conf)
+        lay_conf.setSpacing(10)
 
         self.lbl_instruccion_p3 = QLabel(
-            "Ejecute la inferencia en el Paso 2 para generar la propuesta y luego elija si la acepta o la rechaza."
+            "Elegí si aceptás la propuesta (pasa al Paso 4) "
+            "o si la rechazás para modificar componentes y bebidas."
         )
         self.lbl_instruccion_p3.setWordWrap(True)
-        self.lbl_instruccion_p3.setStyleSheet("color: #475569; font-style: italic;")
+        self.lbl_instruccion_p3.setStyleSheet("color: #0f172a; font-weight: bold;")
         lay_conf.addWidget(self.lbl_instruccion_p3)
 
         fila_decision = QHBoxLayout()
-        self.chk_acepta = QCheckBox("El cliente ACEPTA la propuesta")
-        self.chk_acepta.stateChanged.connect(self._toggle_panel_rechazo)
-        fila_decision.addWidget(self.chk_acepta)
-        fila_decision.addStretch()
+        fila_decision.setSpacing(0)
+        self._grp_decision_p3 = QButtonGroup(self)
+        self._grp_decision_p3.setExclusive(True)
+
+        self.rb_aceptar_p3 = QPushButton("✓  Aceptar propuesta")
+        self.rb_aceptar_p3.setCheckable(True)
+        self.rb_aceptar_p3.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rb_aceptar_p3.setStyleSheet("""
+            QPushButton {
+                background-color: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+                border-top-left-radius: 6px;
+                border-bottom-left-radius: 6px;
+                border-top-right-radius: 0px;
+                border-bottom-right-radius: 0px;
+                padding: 8px 14px;
+                font-weight: bold;
+            }
+            QPushButton:checked {
+                background-color: #16a34a;
+                color: #ffffff;
+                border-color: #15803d;
+            }
+        """)
+
+        self.rb_rechazar_p3 = QPushButton("✕  Rechazar y modificar")
+        self.rb_rechazar_p3.setCheckable(True)
+        self.rb_rechazar_p3.setChecked(True)
+        self.rb_rechazar_p3.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rb_rechazar_p3.setStyleSheet("""
+            QPushButton {
+                background-color: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+                border-left: none;
+                border-top-left-radius: 0px;
+                border-bottom-left-radius: 0px;
+                border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+                padding: 8px 14px;
+                font-weight: bold;
+            }
+            QPushButton:checked {
+                background-color: #dc2626;
+                color: #ffffff;
+                border-color: #b91c1c;
+            }
+        """)
+
+        self._grp_decision_p3.addButton(self.rb_aceptar_p3)
+        self._grp_decision_p3.addButton(self.rb_rechazar_p3)
+        self.rb_aceptar_p3.toggled.connect(self._on_decision_propuesta_cambiada)
+        fila_decision.addWidget(self.rb_aceptar_p3)
+        fila_decision.addWidget(self.rb_rechazar_p3)
         lay_conf.addLayout(fila_decision)
         lay.addWidget(grp_conf)
 
-        # ─ 2. Modificación por etiqueta al rechazar ─
-        self.grp_modificacion = QGroupBox("B. Rechazo — Modificar Etiquetas o Quitar Componente")
+        # Panel de modificación cuando se rechaza
+        self.grp_modificacion = QGroupBox("Modificar Componentes y Bebidas (Rechazo)")
         lay_mod = QFormLayout(self.grp_modificacion)
         lay_mod.setVerticalSpacing(10)
 
         self.lbl_aviso_modif = QLabel(
-            "Propuesta rechazada: elija una nueva opción en los desplegables de cada etiqueta "
-            "o seleccione '— Quitar componente —' como última opción."
+            "Elegí nuevas opciones o '— Quitar componente —'. Al confirmar, se re-ejecutará "
+            "la inferencia respetando y protegiendo tus cambios."
         )
         self.lbl_aviso_modif.setWordWrap(True)
         self.lbl_aviso_modif.setStyleSheet(
             "color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; "
-            "border-radius: 4px; padding: 6px 10px;"
+            "border-radius: 4px; padding: 6px 10px; font-weight: normal;"
         )
         lay_mod.addRow(self.lbl_aviso_modif)
 
         self._cmb_componentes: dict[str, QComboBox] = {}
         for etiqueta in [
             "Recepción", "Entrada", "Plato Principal",
-            "Postre", "Mesa Dulce", "Pata Flambeada", "Bebida",
+            "Postre", "Mesa Dulce", "Pata Flambeada",
         ]:
             cmb = QComboBox()
             cmb.addItem("(ejecutar inferencia primero)")
             self._cmb_componentes[etiqueta] = cmb
             lay_mod.addRow(f"{etiqueta}:", cmb)
 
-        self.btn_aplicar_cambios = QPushButton("Aplicar cambios a la propuesta")
+        # Bebidas multi-opción con checkboxes poblados únicamente desde el motor
+        grp_beb_multi = QGroupBox("Bebidas (selección múltiple)")
+        grp_beb_multi.setStyleSheet(
+            "QGroupBox { font-size: 14px; font-weight: bold; margin-top: 6px; padding-top: 10px; }"
+        )
+        self._lay_bebidas_multi = QVBoxLayout(grp_beb_multi)
+        self._chk_bebidas_multi: list[QCheckBox] = []
+        self._poblar_checkboxes_bebidas([])
+        lay_mod.addRow(grp_beb_multi)
+
+        self.btn_aplicar_cambios = QPushButton("Confirmar actualización y re-inferir")
         self.btn_aplicar_cambios.setStyleSheet(
             "font-weight: bold; background: #d97706; color: white; border-radius: 5px;"
         )
-        self.btn_aplicar_cambios.clicked.connect(self.aplicar_modificaciones_paso3)
+        self.btn_aplicar_cambios.clicked.connect(self.confirmar_actualizacion_y_reinferir)
         lay_mod.addRow(self.btn_aplicar_cambios)
 
-        self.grp_modificacion.setVisible(True)
         lay.addWidget(self.grp_modificacion)
+        return w
 
-        # ─ 3. Contratación (aceptación, congelamiento precio, pago y modificación) ─
-        grp_contr = QGroupBox("C. Contratación")
+    def _crear_paso4(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(14)
+
+        grp_contr = QGroupBox("4. Contratación")
         lay_contr = QFormLayout(grp_contr)
-        lay_contr.setVerticalSpacing(10)
+        lay_contr.setVerticalSpacing(12)
+
+        self.lbl_estado_acepta_p4 = QLabel("Propuesta ACEPTADA por el cliente")
+        self.lbl_estado_acepta_p4.setStyleSheet(
+            "color: #166534; background: #dcfce7; border: 1px solid #86efac; "
+            "border-radius: 4px; padding: 6px 10px; font-weight: bold;"
+        )
 
         self.chk_congelar = QCheckBox("Congelamiento de precio acordado")
         self.cmb_estado_pago = QComboBox()
-        self.cmb_estado_pago.addItems(["pendiente", "adelanto_realizado", "pago_confirmado"])
-
-        self.chk_mod_contr = QCheckBox("Registrar modificación")
-        self.chk_mod_contr.stateChanged.connect(self._toggle_tipo_mod)
-        self.cmb_tipo_mod = QComboBox()
-        self.cmb_tipo_mod.addItems(["menu", "bebidas"])
-        self.cmb_tipo_mod.setEnabled(False)
+        self.cmb_estado_pago.addItem("pendiente", "pendiente")
+        self.cmb_estado_pago.addItem("confirmado", "pago_confirmado")
+        self.cmb_estado_pago.addItem("seña abonada", "adelanto_realizado")
 
         self.lbl_dias_antes = QLabel("—")
         self.lbl_dias_antes.setStyleSheet(
@@ -958,28 +881,60 @@ class VentanaSistemaExperto(QMainWindow):
             "border: 1px solid #bfdbfe; border-radius: 4px; padding: 4px 10px;"
         )
 
-        self.btn_confirmar_contratacion = QPushButton("Confirmar estado de contratación")
+        self.btn_confirmar_contratacion = QPushButton("Confirmar contratación")
         self.btn_confirmar_contratacion.setStyleSheet(
             "font-weight: bold; background: #0f766e; color: white; border-radius: 5px;"
         )
-        self.btn_confirmar_contratacion.clicked.connect(self.aplicar_contratacion_paso3)
+        self.btn_confirmar_contratacion.clicked.connect(self.aplicar_contratacion_paso4)
 
+        lay_contr.addRow(self.lbl_estado_acepta_p4)
         lay_contr.addRow(self.chk_congelar)
         lay_contr.addRow("Estado de pago:", self.cmb_estado_pago)
-        lay_contr.addRow(self.chk_mod_contr)
-        lay_contr.addRow("Tipo modificación:", self.cmb_tipo_mod)
         lay_contr.addRow("Días antes del evento:", self.lbl_dias_antes)
         lay_contr.addRow(self.btn_confirmar_contratacion)
         lay.addWidget(grp_contr)
 
         return w
 
-    def _toggle_panel_rechazo(self, state):
-        acepta = (state == Qt.CheckState.Checked.value)
-        self.grp_modificacion.setVisible(not acepta)
+    def _poblar_checkboxes_bebidas(self, opciones: list[str], marcadas: set[str] | None = None):
+        marcadas = {m.strip().lower() for m in (marcadas or set()) if m.strip()}
+        while self._lay_bebidas_multi.count():
+            item = self._lay_bebidas_multi.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+        self._chk_bebidas_multi.clear()
 
-    def _toggle_tipo_mod(self, state):
-        self.cmb_tipo_mod.setEnabled(state == Qt.CheckState.Checked.value)
+        vistas: set[str] = set()
+        opciones_limpias: list[str] = []
+        for op in opciones:
+            texto = op.strip()
+            clave = texto.lower()
+            if not clave or clave in vistas:
+                continue
+            vistas.add(clave)
+            opciones_limpias.append(texto)
+
+        if not opciones_limpias:
+            chk_vacio = QCheckBox("(sin bebidas deducidas por el motor)")
+            chk_vacio.setEnabled(False)
+            self._lay_bebidas_multi.addWidget(chk_vacio)
+            return
+
+        for texto in opciones_limpias:
+            chk = QCheckBox(texto)
+            chk.setChecked(texto.lower() in marcadas)
+            self._chk_bebidas_multi.append(chk)
+            self._lay_bebidas_multi.addWidget(chk)
+
+    def _on_decision_propuesta_cambiada(self, acepta_marcado: bool):
+        if acepta_marcado:
+            self.grp_modificacion.setVisible(False)
+            self._aplicar_aceptacion_en_motores(acepta=True)
+            self.ir_a_paso(3)
+        else:
+            self.grp_modificacion.setVisible(True)
+            self._aplicar_aceptacion_en_motores(acepta=False)
 
     def _actualizar_campos_diferenciados(self, modalidad: str):
         es_dif = (modalidad == "diferenciado")
@@ -1008,7 +963,6 @@ class VentanaSistemaExperto(QMainWindow):
             "Postre": (PostreSeleccionado, "postre"),
             "Mesa Dulce": (MesaDulceSeleccionada, "mitad_de_fiesta"),
             "Pata Flambeada": (PataFlambeadaSeleccionada, "mitad_de_fiesta"),
-            "Bebida": (BebidasSeleccionadas, "bebida"),
         }
 
         opciones_deducidas: dict[str, list[str]] = {}
@@ -1024,10 +978,7 @@ class VentanaSistemaExperto(QMainWindow):
             cmb.clear()
 
             sel = obtener(clase_sel)
-            actual = (
-                (sel[0].get("descripcion") or sel[0].get("detalle") or "")
-                if sel else ""
-            )
+            actual = sel[0].get("descripcion", "") if sel else ""
 
             if etiqueta in ("Mesa Dulce", "Pata Flambeada"):
                 todos = (
@@ -1051,22 +1002,64 @@ class VentanaSistemaExperto(QMainWindow):
                     vistas.add(clave)
                     opciones_unicas.append(o)
 
+            if actual and actual.lower().strip() not in vistas:
+                opciones_unicas.insert(0, actual)
+
             if not opciones_unicas:
-                opciones_unicas = [actual] if actual else ["(sin opciones disponibles)"]
+                opciones_unicas = ["(sin opciones disponibles)"]
 
             cmb.addItems(opciones_unicas)
             cmb.addItem(OPCION_QUITAR)
 
-            if not sel:
+            if etiqueta in self._quitar_componentes or not sel:
                 idx_quitar = cmb.findText(OPCION_QUITAR)
                 if idx_quitar >= 0:
                     cmb.setCurrentIndex(idx_quitar)
+            elif etiqueta in self._overrides_componentes:
+                idx_ov = cmb.findText(self._overrides_componentes[etiqueta])
+                if idx_ov >= 0:
+                    cmb.setCurrentIndex(idx_ov)
             else:
                 idx = cmb.findText(actual)
                 if idx >= 0:
                     cmb.setCurrentIndex(idx)
 
             cmb.blockSignals(False)
+
+        # Poblar checkboxes de bebidas únicamente desde OpcionesMenuDeducidas y selección explícita
+        ops_beb: list[str] = list(opciones_deducidas.get("bebida", []))
+        bebidas_de_hechos: list[str] = []
+        frases_ignorar = (
+            "bebidas acordes al evento",
+            "no solicitado",
+            "excluir todas las bebidas alcoholicas",
+            "bebidas alcoholicas servidas",
+            "considerar vino",
+            "considerar preferencia",
+        )
+        for b in obtener(BebidasSeleccionadas):
+            det = (b.get("detalle") or "").strip()
+            det_lower = det.lower()
+            if not det or any(f in det_lower for f in frases_ignorar):
+                continue
+            if ":" in det and (
+                det_lower.startswith("opciones catálogo")
+                or det_lower.startswith("bebidas elegidas por el cliente")
+            ):
+                det = det.split(":", 1)[1].strip()
+            for part in det.split(","):
+                p = (
+                    part.replace("(elegido por el cliente)", "")
+                    .replace("(selección múltiple protegida)", "")
+                    .strip()
+                )
+                if p and not any(f in p.lower() for f in frases_ignorar):
+                    bebidas_de_hechos.append(p)
+                    if p not in ops_beb:
+                        ops_beb.append(p)
+
+        marcadas = set(self._bebidas_seleccionadas) or set(bebidas_de_hechos)
+        self._poblar_checkboxes_bebidas(ops_beb, marcadas)
 
     # ── Fechas y días inferidos ──────────────────────────────
 
@@ -1119,13 +1112,14 @@ class VentanaSistemaExperto(QMainWindow):
     # ── Navegación del asistente ─────────────────────────────
 
     def ir_a_paso(self, indice: int):
-        indice = max(0, min(indice, 2))
+        indice = max(0, min(indice, 3))
         self.stack_pasos.setCurrentIndex(indice)
         self.lbl_paso.setText(self.TITULOS_PASOS[indice])
         self.btn_anterior.setEnabled(indice > 0)
-        self.btn_continuar.setVisible(indice < 2)
+        # Botón Continuar solo en Paso 1 (en Paso 2 se va al Paso 3 al ejecutar inferencia)
+        self.btn_continuar.setVisible(indice == 0)
         self.btn_evaluar.setVisible(indice == 1)
-        if indice == 2:
+        if indice == 3:
             self._actualizar_dias_hasta_evento(self.txt_fecha.text())
 
     def paso_anterior(self):
@@ -1146,7 +1140,7 @@ class VentanaSistemaExperto(QMainWindow):
         QTimer.singleShot(280, self._completar_inferencia_animada)
 
     def _completar_inferencia_animada(self):
-        self.ejecutar_inferencia()
+        self.ejecutar_inferencia(ir_paso3=True)
         self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #16a34a; border-radius: 4px; }")
         self.btn_evaluar.setText("✓ Inferencia actualizada")
         self.btn_evaluar.setStyleSheet(
@@ -1164,7 +1158,13 @@ class VentanaSistemaExperto(QMainWindow):
 
     # ── Casos predefinidos ───────────────────────────────────
 
+    def _resetear_protecciones_usuario(self):
+        self._overrides_componentes.clear()
+        self._quitar_componentes.clear()
+        self._bebidas_seleccionadas.clear()
+
     def cargar_caso_base(self):
+        self._resetear_protecciones_usuario()
         self.cmb_tipo_evento.setCurrentText("fiesta_15")
         self.txt_fecha.setText("2027-07-15")
         self.spn_invitados.setValue(200)
@@ -1182,10 +1182,11 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_celiaquia.setChecked(False)
         self.chk_lactosa.setChecked(True)
         self.cmb_mod_bebidas.setCurrentText("libre")
-        self.chk_acepta.setChecked(False)
+        self.rb_rechazar_p3.setChecked(True)
+        self.grp_modificacion.setVisible(True)
         self.chk_congelar.setChecked(False)
-        self.cmb_estado_pago.setCurrentText("pendiente")
-        self.chk_mod_contr.setChecked(False)
+        self.cmb_estado_pago.setCurrentIndex(0)
+        self._poblar_checkboxes_bebidas([])
         self.ir_a_paso(0)
 
     def cargar_caso_sin_fecha(self):
@@ -1197,6 +1198,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_disp_fecha.setCurrentIndex(2)
 
     def limpiar_formulario(self):
+        self._resetear_protecciones_usuario()
         self.txt_fecha.clear()
         self.spn_invitados.setValue(50)
         self.spn_inv_ninos.setValue(0)
@@ -1213,16 +1215,24 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_celiaquia.setChecked(False)
         self.chk_lactosa.setChecked(False)
         self.cmb_mod_bebidas.setCurrentIndex(0)
-        self.chk_acepta.setChecked(False)
+        self.rb_rechazar_p3.setChecked(True)
+        self.grp_modificacion.setVisible(True)
         self.chk_congelar.setChecked(False)
-        self.cmb_estado_pago.setCurrentText("pendiente")
-        self.chk_mod_contr.setChecked(False)
+        self.cmb_estado_pago.setCurrentIndex(0)
+        self._poblar_checkboxes_bebidas([])
         self.ir_a_paso(0)
 
-    # ── Ejecución del motor ──────────────────────────────────
+    # ── Ejecución y protección de cambios del motor ───────────
 
-    def _construir_y_correr_motor(self, tipo_evento: str, fecha_texto: str, mes_inferido: str,
-                                  invitados: int, presupuesto: float | None = None, propuesta_forzada: str | None = None) -> MotorMenu:
+    def _construir_y_correr_motor(
+        self,
+        tipo_evento: str,
+        fecha_texto: str,
+        mes_inferido: str,
+        invitados: int,
+        presupuesto: float | None = None,
+        propuesta_forzada: str | None = None,
+    ) -> MotorMenu:
         menu_esp_sel = self.cmb_menu_especial.currentText()
         if menu_esp_sel == "Sin preferencia":
             menu_esp_sel = ""
@@ -1274,9 +1284,112 @@ class VentanaSistemaExperto(QMainWindow):
         motor.declare(PresupuestoCliente(disponible=disponible))
         motor.declare(RespuestaCliente(acepta=False))
         motor.run()
+
+        # Reaplicar y proteger modificaciones explícitas del usuario tras la inferencia
+        self._aplicar_protecciones_a_motor(motor, max(1, invitados))
         return motor
 
-    def ejecutar_inferencia(self):
+    def _aplicar_protecciones_a_motor(self, motor: MotorMenu, invitados: int):
+        """Aplica cambios protegidos del usuario (componentes, eliminaciones y bebidas múltiples)
+        y recalcula subtotales, presupuesto y propuesta final."""
+        mapa_clases = {
+            "Recepción": RecepcionSeleccionada,
+            "Entrada": EntradaSeleccionada,
+            "Plato Principal": PlatoPrincipalSeleccionado,
+            "Postre": PostreSeleccionado,
+            "Mesa Dulce": MesaDulceSeleccionada,
+            "Pata Flambeada": PataFlambeadaSeleccionada,
+        }
+        costo_base_por_invitado = {
+            "Recepción": 1800.0,
+            "Entrada": 2200.0,
+            "Plato Principal": 4500.0,
+            "Postre": 1900.0,
+            "Mesa Dulce": 2100.0,
+            "Pata Flambeada": 2600.0,
+        }
+
+        hubo_cambios = False
+        srv_comida_activo = self.chk_srv_comida.isChecked()
+        srv_bebidas_activo = self.chk_srv_bebidas.isChecked()
+
+        # 1. Componentes quitados explícitamente por el usuario (solo si hay servicio de comida)
+        if srv_comida_activo:
+            for etiqueta in list(self._quitar_componentes):
+                cls_fact = mapa_clases.get(etiqueta)
+                if not cls_fact:
+                    continue
+                for h in list(motor.facts.values()):
+                    if isinstance(h, cls_fact):
+                        motor.retract(h)
+                        hubo_cambios = True
+
+            # 2. Componentes forzados/reemplazados explícitamente por el usuario
+            for etiqueta, valor in self._overrides_componentes.items():
+                if etiqueta in self._quitar_componentes:
+                    continue
+                cls_fact = mapa_clases.get(etiqueta)
+                if not cls_fact:
+                    continue
+                actual = next((h for h in motor.facts.values() if isinstance(h, cls_fact)), None)
+                costo_ant = float(actual.get("costo") or 0) if actual else 0.0
+                unit_ant = (costo_ant / invitados) if (actual and costo_ant > 0 and invitados > 0) else costo_base_por_invitado.get(etiqueta, 2000.0)
+                nuevo_costo = unit_ant * invitados
+                nueva_desc = f"{valor} (protegido por el cliente)"
+                if actual is not None:
+                    motor.modify(actual, descripcion=nueva_desc, costo=nuevo_costo)
+                else:
+                    motor.declare(cls_fact(descripcion=nueva_desc, costo=nuevo_costo))
+                hubo_cambios = True
+
+        # 3. Bebidas múltiples protegidas (solo si hay servicio de bebidas)
+        if srv_bebidas_activo and self._bebidas_seleccionadas:
+            for h in list(motor.facts.values()):
+                if isinstance(h, BebidasSeleccionadas):
+                    motor.retract(h)
+            detalle_beb = ", ".join(self._bebidas_seleccionadas) + " (selección múltiple protegida)"
+            motor.declare(BebidasSeleccionadas(detalle=detalle_beb))
+            hubo_cambios = True
+
+        if hubo_cambios:
+            total_comida = 0.0
+            for cls_c in mapa_clases.values():
+                for fc in motor.facts.values():
+                    if isinstance(fc, cls_c):
+                        total_comida += float(fc.get("costo") or 0)
+
+            for f_cc in list(motor.facts.values()):
+                if isinstance(f_cc, CostoTotalComida):
+                    motor.modify(f_cc, importe=total_comida)
+
+            costo_beb = next(
+                (float(f.get("importe") or 0) for f in motor.facts.values() if isinstance(f, CostoBebidas)),
+                0.0,
+            )
+            if self._bebidas_seleccionadas and costo_beb == 0.0:
+                costo_beb = float(len(self._bebidas_seleccionadas) * 1200 * invitados)
+                f_cb = next((f for f in motor.facts.values() if isinstance(f, CostoBebidas)), None)
+                if f_cb is not None:
+                    motor.modify(f_cb, importe=costo_beb)
+                else:
+                    motor.declare(CostoBebidas(importe=costo_beb))
+
+            total_est = total_comida + costo_beb
+            for f_pt in list(motor.facts.values()):
+                if isinstance(f_pt, PresupuestoTotalEstimado):
+                    motor.modify(f_pt, importe=total_est)
+            for f_pf in list(motor.facts.values()):
+                if isinstance(f_pf, PropuestaFinal):
+                    motor.modify(f_pf, presupuesto_menu=total_comida, presupuesto_total=total_est)
+
+            mod_txt = "Cambios protegidos por el cliente: " + ", ".join(
+                [f"sin {e}" for e in sorted(self._quitar_componentes)]
+                + [f"{e}={v}" for e, v in self._overrides_componentes.items()]
+                + (["bebidas=" + " | ".join(self._bebidas_seleccionadas)] if self._bebidas_seleccionadas else [])
+            )
+            motor.declare(AjustePresupuestario(modificaciones=mod_txt))
+
+    def ejecutar_inferencia(self, ir_paso3: bool = False):
         fecha_texto = self.txt_fecha.text().strip()
         mes_inferido = self._inferir_mes_desde_fecha(fecha_texto)
         if not mes_inferido:
@@ -1327,100 +1440,82 @@ class VentanaSistemaExperto(QMainWindow):
                 self._mostrar_resultados(motor, hechos)
                 self._actualizar_desplegables_modificacion(hechos)
 
-            self.lbl_instruccion_p3.setText(
-                "Propuesta generada. Acepte o rechace la propuesta y gestione la contratación."
-            )
-            self.lbl_instruccion_p3.setStyleSheet("color: #166534; font-style: normal; font-weight: bold;")
+            if ir_paso3:
+                self.rb_rechazar_p3.setChecked(True)
+                self.grp_modificacion.setVisible(True)
+                self.ir_a_paso(2)
 
         except Exception as exc:
             QMessageBox.critical(self, "Error al ejecutar el motor", str(exc))
 
-    def aplicar_modificaciones_paso3(self):
+    def confirmar_actualizacion_y_reinferir(self):
         if not self._ultimo_motor:
             QMessageBox.information(self, "Sin propuesta", "Primero ejecutá la inferencia en el Paso 2.")
             return
 
         OPCION_QUITAR = "— Quitar componente —"
-        mapa_clases = {
-            "Recepción": RecepcionSeleccionada,
-            "Entrada": EntradaSeleccionada,
-            "Plato Principal": PlatoPrincipalSeleccionado,
-            "Postre": PostreSeleccionado,
-            "Mesa Dulce": MesaDulceSeleccionada,
-            "Pata Flambeada": PataFlambeadaSeleccionada,
-            "Bebida": BebidasSeleccionadas,
-        }
+        self._overrides_componentes.clear()
+        self._quitar_componentes.clear()
 
+        for etiqueta, cmb in self._cmb_componentes.items():
+            seleccion = cmb.currentText()
+            if not seleccion or seleccion.startswith("("):
+                continue
+            if seleccion == OPCION_QUITAR:
+                self._quitar_componentes.add(etiqueta)
+            else:
+                self._overrides_componentes[etiqueta] = seleccion
+
+        self._bebidas_seleccionadas = [
+            chk.text().strip()
+            for chk in self._chk_bebidas_multi
+            if chk.isEnabled() and chk.isChecked()
+        ]
+
+        # Re-ejecutar inferencia respetando los cambios protegidos del usuario
+        self.ejecutar_inferencia(ir_paso3=False)
+        QMessageBox.information(
+            self,
+            "Re-inferencia completada",
+            "Se volvió a ejecutar la inferencia manteniendo y protegiendo tus modificaciones.",
+        )
+
+    def _aplicar_aceptacion_en_motores(self, acepta: bool):
         motores_objetivo = (
             [m for m in (self._motor_ninos, self._motor_adultos) if m is not None]
             if self._es_diferenciado_activo
-            else [self._ultimo_motor]
+            else ([self._ultimo_motor] if self._ultimo_motor else [])
         )
-
         for motor in motores_objetivo:
-            inv = next((f.get("invitados", 1) for f in motor.facts.values() if isinstance(f, Evento)), 1)
-            for etiqueta, cmb in self._cmb_componentes.items():
-                seleccion = cmb.currentText()
-                if not seleccion or seleccion.startswith("("):
-                    continue
-                cls_fact = mapa_clases[etiqueta]
-                hecho_actual = next((f for f in motor.facts.values() if isinstance(f, cls_fact)), None)
-
-                if seleccion == OPCION_QUITAR:
-                    if hecho_actual is not None:
-                        motor.retract(hecho_actual)
-                else:
-                    if cls_fact is BebidasSeleccionadas:
-                        if hecho_actual is not None:
-                            motor.retract(hecho_actual)
-                        motor.declare(BebidasSeleccionadas(detalle=f"{seleccion} (elegido por el cliente)"))
-                    else:
-                        if hecho_actual is not None:
-                            costo_ant = float(hecho_actual.get("costo") or 0)
-                            unit_ant = (costo_ant / inv) if inv > 0 else 2000.0
-                            motor.modify(hecho_actual, descripcion=f"{seleccion} (elegido por el cliente)", costo=unit_ant * inv)
-
-            # Recalcular totales de comida y presupuesto
-            total_comida = 0.0
-            for cls_c in (
-                RecepcionSeleccionada, EntradaSeleccionada, PlatoPrincipalSeleccionado,
-                PostreSeleccionado, MesaDulceSeleccionada, PataFlambeadaSeleccionada,
-            ):
-                for fc in motor.facts.values():
-                    if isinstance(fc, cls_c):
-                        total_comida += float(fc.get("costo") or 0)
-
-            for f_cc in list(motor.facts.values()):
-                if isinstance(f_cc, CostoTotalComida):
-                    motor.modify(f_cc, importe=total_comida)
-
-            costo_beb = next(
-                (float(f.get("importe") or 0) for f in motor.facts.values() if isinstance(f, CostoBebidas)),
-                0.0,
-            )
-            for f_pt in list(motor.facts.values()):
-                if isinstance(f_pt, PresupuestoTotalEstimado):
-                    motor.modify(f_pt, importe=total_comida + costo_beb)
-            for f_pf in list(motor.facts.values()):
-                if isinstance(f_pf, PropuestaFinal):
-                    motor.modify(f_pf, presupuesto_menu=total_comida, presupuesto_total=total_comida + costo_beb)
+            for f in list(motor.facts.values()):
+                if isinstance(f, RespuestaCliente):
+                    motor.retract(f)
+                elif isinstance(f, EstadoPago):
+                    motor.retract(f)
+            motor.declare(RespuestaCliente(acepta=acepta))
+            if acepta:
+                motor.declare(EstadoProceso(propuesta_aceptada=True))
+                for pf in list(motor.facts.values()):
+                    if isinstance(pf, PropuestaFinal):
+                        motor.modify(pf, aceptada=True)
+            else:
+                for pf in list(motor.facts.values()):
+                    if isinstance(pf, PropuestaFinal):
+                        motor.modify(pf, aceptada=False)
 
         if self._es_diferenciado_activo and self._motor_ninos and self._motor_adultos:
             self._mostrar_resultados_diferenciados(self._motor_ninos, self._motor_adultos)
-        else:
-            hechos = list(self._ultimo_motor.facts.values())
-            self._mostrar_resultados(self._ultimo_motor, hechos)
+        elif self._ultimo_motor:
+            self._mostrar_resultados(self._ultimo_motor, list(self._ultimo_motor.facts.values()))
 
-        QMessageBox.information(self, "Cambios aplicados", "La propuesta se actualizó con las opciones elegidas.")
-
-    def aplicar_contratacion_paso3(self):
+    def aplicar_contratacion_paso4(self):
         if not self._ultimo_motor:
             QMessageBox.information(self, "Sin propuesta", "Primero ejecutá la inferencia en el Paso 2.")
             return
 
-        acepta = self.chk_acepta.isChecked()
+        acepta = self.rb_aceptar_p3.isChecked()
         congelar = self.chk_congelar.isChecked()
-        estado_pago = self.cmb_estado_pago.currentText()
+        estado_pago = self.cmb_estado_pago.currentData() or self.cmb_estado_pago.currentText()
         dias_antes = self._dias_hasta_evento()
 
         motores_objetivo = (
@@ -1432,6 +1527,8 @@ class VentanaSistemaExperto(QMainWindow):
         for motor in motores_objetivo:
             for f in list(motor.facts.values()):
                 if isinstance(f, RespuestaCliente):
+                    motor.retract(f)
+                elif isinstance(f, EstadoPago):
                     motor.retract(f)
             motor.declare(RespuestaCliente(acepta=acepta))
 
@@ -1450,16 +1547,6 @@ class VentanaSistemaExperto(QMainWindow):
             elif acepta:
                 motor.declare(EstadoProceso(fecha_reservada=False))
 
-            if self.chk_mod_contr.isChecked():
-                motor.declare(ModificacionContratacion(
-                    tipo_modificacion=self.cmb_tipo_mod.currentText(),
-                    dias_antes_evento=dias_antes,
-                ))
-                if dias_antes < 30:
-                    motor.declare(EstadoProceso(
-                        recargo=f"aplicar recargo por modificación a {dias_antes} días del evento"
-                    ))
-
         if self._es_diferenciado_activo and self._motor_ninos and self._motor_adultos:
             self._mostrar_resultados_diferenciados(self._motor_ninos, self._motor_adultos)
         else:
@@ -1467,8 +1554,13 @@ class VentanaSistemaExperto(QMainWindow):
             self._mostrar_resultados(self._ultimo_motor, hechos)
 
         estado_txt = "Propuesta ACEPTADA" if acepta else "Propuesta RECHAZADA"
-        reserva_txt = "Fecha RESERVADA" if (acepta and estado_pago in ("adelanto_realizado", "pago_confirmado")) else "Fecha NO reservada"
-        QMessageBox.information(self, "Contratación", f"{estado_txt}\n{reserva_txt}\nPago: {estado_pago}")
+        reserva_txt = (
+            "Fecha RESERVADA"
+            if (acepta and estado_pago in ("adelanto_realizado", "pago_confirmado"))
+            else "Fecha NO reservada"
+        )
+        texto_mostrar_pago = self.cmb_estado_pago.currentText()
+        QMessageBox.information(self, "Contratación", f"{estado_txt}\n{reserva_txt}\nPago: {texto_mostrar_pago}")
 
     # ── Renderizado de resultados ────────────────────────────
 
@@ -1496,7 +1588,7 @@ class VentanaSistemaExperto(QMainWindow):
             if items:
                 lineas.append(f"  * {etiqueta}: {items[0].get('descripcion')} (${items[0].get('costo'):,.0f})")
             else:
-                lineas.append(f"  * {etiqueta}: [Retirado por ajuste o no incluido]")
+                lineas.append(f"  * {etiqueta}: [Retirado o no incluido] ($0)")
 
         beb_sel = obtener(BebidasSeleccionadas)
         if beb_sel:
@@ -1532,17 +1624,16 @@ class VentanaSistemaExperto(QMainWindow):
         ajustes_n = [h.get("modificaciones") for h in motor_ninos.facts.values() if isinstance(h, AjustePresupuestario)]
         ajustes_a = [h.get("modificaciones") for h in motor_adultos.facts.values() if isinstance(h, AjustePresupuestario)]
         if ajustes_n or ajustes_a:
-            lineas.append("AJUSTES PRESUPUESTARIOS APLICADOS")
+            lineas.append("AJUSTES Y CAMBIOS APLICADOS")
             for aj in ajustes_n:
                 lineas.append(f"  ⚠ [Niños] {aj}")
             for aj in ajustes_a:
                 lineas.append(f"  ⚠ [Adultos] {aj}")
             lineas.append("")
 
-        self.txt_resumen.setPlainText("\n".join(lineas))
-        hechos_adultos = list(motor_adultos.facts.values())
-        self._mostrar_hechos_debug(hechos_adultos)
-        self.vista_arbol.actualizar_arbol(hechos_adultos)
+        texto_final = "\n".join(lineas)
+        self.txt_resumen.setPlainText(texto_final)
+        self._mostrar_trazabilidad(motor_adultos, motor_secundario=motor_ninos, titulo_secundario="Menú Niños (Lunch)", titulo_principal="Menú Adultos (Cena/Almuerzo)")
 
     def _mostrar_resultados(self, motor: MotorMenu, hechos: list):
         def obtener(clase):
@@ -1556,9 +1647,9 @@ class VentanaSistemaExperto(QMainWindow):
                 "FECHA NO DISPONIBLE",
                 "Ya existen 2 eventos confirmados para la fecha solicitada.",
             ]
-            self.txt_resumen.setPlainText("\n".join(lineas))
-            self._mostrar_hechos_debug(hechos)
-            self.vista_arbol.actualizar_arbol(hechos)
+            texto_bloq = "\n".join(lineas)
+            self.txt_resumen.setPlainText(texto_bloq)
+            self._mostrar_trazabilidad(motor)
             return
 
         evs = obtener(Evento)
@@ -1603,7 +1694,7 @@ class VentanaSistemaExperto(QMainWindow):
             if items:
                 lineas.append(f"- {etiqueta}: {items[0].get('descripcion')} (${items[0].get('costo'):,.0f})")
             else:
-                lineas.append(f"- {etiqueta}: [Retirado por ajuste presupuestario o no incluido]")
+                lineas.append(f"- {etiqueta}: [Retirado o no incluido] ($0)")
         lineas.append("")
 
         alts = (
@@ -1653,7 +1744,7 @@ class VentanaSistemaExperto(QMainWindow):
 
         ajustes = obtener(AjustePresupuestario)
         if ajustes:
-            lineas.append("AJUSTES PRESUPUESTARIOS APLICADOS POR EL MOTOR")
+            lineas.append("AJUSTES Y CAMBIOS APLICADOS")
             for aj in ajustes:
                 lineas.append(f"  ⚠ {aj.get('modificaciones')}")
             lineas.append("")
@@ -1669,15 +1760,135 @@ class VentanaSistemaExperto(QMainWindow):
             lineas.append("  La propuesta se ajusta al presupuesto disponible.")
             lineas.append("")
 
-        lineas.append("→ Avance al Paso 3 para aceptar/rechazar y gestionar la contratación.")
+        texto_final = "\n".join(lineas)
+        self.txt_resumen.setPlainText(texto_final)
+        self._mostrar_trazabilidad(motor)
 
-        self.txt_resumen.setPlainText("\n".join(lineas))
-        self._mostrar_hechos_debug(hechos)
-        self.vista_arbol.actualizar_arbol(hechos)
+    def _mostrar_trazabilidad(
+        self,
+        motor: MotorMenu,
+        motor_secundario: MotorMenu | None = None,
+        titulo_principal: str = "",
+        titulo_secundario: str = "",
+    ):
+        """Muestra en la pestaña Reglas Disparadas las activaciones y hechos en formato Condición → Acción."""
+        html_doc = self._generar_html_reglas_disparadas(
+            motor,
+            motor_secundario=motor_secundario,
+            titulo_principal=titulo_principal,
+            titulo_secundario=titulo_secundario,
+        )
+        self.txt_reglas_disparadas.setHtml(html_doc)
 
-    def _mostrar_hechos_debug(self, hechos):
-        texto = "\n".join(f"[{idx}] {type(h).__name__}: {dict(h)}" for idx, h in enumerate(hechos))
-        self.txt_hechos.setPlainText(texto)
+    def _generar_html_reglas_disparadas(
+        self,
+        motor: MotorMenu,
+        motor_secundario: MotorMenu | None = None,
+        titulo_principal: str = "",
+        titulo_secundario: str = "",
+    ) -> str:
+        html_partes: list[str] = [
+            "<div style='font-family: Segoe UI, sans-serif; background-color: #ffffff; color: #0f172a;'>"
+        ]
+
+        def render_bloque(m: MotorMenu, subtitulo: str = ""):
+            bloque_html = []
+            if subtitulo:
+                bloque_html.append(
+                    f"<h2 style='color: #0369a1; font-size: 16px; border-bottom: 2px solid #bae6fd; "
+                    f"padding-bottom: 4px; margin-top: 14px;'>{subtitulo}</h2>"
+                )
+
+            activaciones = getattr(m, "_traza_activaciones", [])
+            if not activaciones:
+                bloque_html.append(
+                    "<p style='color: #64748b; font-style: italic;'>No se registraron activaciones en este motor.</p>"
+                )
+                return "".join(bloque_html)
+
+            bloque_html.append(
+                f"<p style='color: #475569; font-size: 13px; margin-bottom: 12px;'>"
+                f"Total de reglas ejecutadas en la inferencia: <b>{len(activaciones)}</b></p>"
+            )
+
+            for act in activaciones:
+                num = act.get("orden", 1)
+                regla = act.get("regla", "Regla")
+                modulo = act.get("modulo", "General")
+                condiciones = act.get("hechos_condicion", [])
+                acciones = act.get("acciones", [])
+
+                bloque_html.append(
+                    "<div style='background-color: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0284c7; "
+                    "border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);'>"
+                )
+                # Título de la regla en azul/celeste legible con buen contraste
+                bloque_html.append(
+                    f"<div style='font-size: 14px; font-weight: bold; color: #0284c7; margin-bottom: 6px;'>"
+                    f"#{num} &nbsp; {regla} &nbsp; "
+                    f"<span style='font-size: 11px; font-weight: normal; color: #475569; background: #f1f5f9; "
+                    f"padding: 2px 7px; border-radius: 4px; border: 1px solid #cbd5e1;'>{modulo}</span></div>"
+                )
+
+                # Condición
+                bloque_html.append(
+                    "<div style='margin-top: 6px; margin-bottom: 4px;'>"
+                    "<span style='color: #b45309; font-weight: bold; font-size: 12px;'>🔍 Condición cumplida:</span>"
+                    "<ul style='margin: 4px 0 6px 18px; padding: 0; color: #1e293b; font-size: 12px;'>"
+                )
+                if condiciones:
+                    for cond in condiciones:
+                        cls_nombre = cond.get("clase", "Hecho")
+                        vals = cond.get("valores", {})
+                        vals_str = ", ".join(f"<b>{k}</b>: {v}" for k, v in vals.items() if not str(k).startswith("__"))
+                        bloque_html.append(f"<li style='margin-bottom: 2px;'><b>{cls_nombre}</b>({vals_str})</li>")
+                else:
+                    bloque_html.append("<li style='color: #64748b;'>Condiciones iniciales satisfechas</li>")
+                bloque_html.append("</ul></div>")
+
+                # Acción
+                bloque_html.append(
+                    "<div style='margin-top: 4px;'>"
+                    "<span style='color: #15803d; font-weight: bold; font-size: 12px;'>⚡ Acción / Hecho:</span>"
+                    "<ul style='margin: 4px 0 2px 18px; padding: 0; color: #1e293b; font-size: 12px;'>"
+                )
+                if acciones:
+                    for acc in acciones:
+                        tipo_acc = acc.get("tipo", "DECLARE")
+                        cls_acc = acc.get("clase", "Hecho")
+                        vals_acc = acc.get("valores", {})
+                        vals_acc_str = ", ".join(f"<b>{k}</b>: {v}" for k, v in vals_acc.items() if not str(k).startswith("__"))
+                        badge_color = "#16a34a" if tipo_acc == "DECLARE" else ("#d97706" if tipo_acc == "MODIFY" else "#dc2626")
+                        bloque_html.append(
+                            f"<li style='margin-bottom: 2px;'>"
+                            f"<span style='font-size: 10px; font-weight: bold; color: {badge_color}; background: #f8fafc; "
+                            f"padding: 1px 5px; border-radius: 3px; border: 1px solid #cbd5e1;'>{tipo_acc}</span> "
+                            f"<b>{cls_acc}</b>({vals_acc_str})</li>"
+                        )
+                else:
+                    bloque_html.append("<li style='color: #64748b;'>Sin hechos modificados directamente en la base</li>")
+                bloque_html.append("</ul></div>")
+
+                bloque_html.append("</div>")
+
+            return "".join(bloque_html)
+
+        if motor_secundario:
+            html_partes.append(
+                f"<h1 style='color: #1d4ed8; font-size: 18px; margin-top: 4px; margin-bottom: 10px;'>"
+                f"Traza de Activaciones (Menú Diferenciado)</h1>"
+            )
+            html_partes.append(render_bloque(motor, subtitulo=titulo_principal or "Menú Principal (Adultos)"))
+            html_partes.append(render_bloque(motor_secundario, subtitulo=titulo_secundario or "Menú Secundario (Niños)"))
+        else:
+            html_partes.append(
+                f"<h1 style='color: #1d4ed8; font-size: 18px; margin-top: 4px; margin-bottom: 10px;'>"
+                f"Traza de Activaciones de Reglas (Condición → Acción)</h1>"
+            )
+            html_partes.append(render_bloque(motor))
+
+        html_partes.append("</div>")
+        return "".join(html_partes)
 
 
 if __name__ == "__main__":
