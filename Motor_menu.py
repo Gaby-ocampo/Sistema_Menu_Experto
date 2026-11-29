@@ -20,7 +20,7 @@ from pathlib import Path
 for attr in ("Mapping", "MutableMapping", "Sequence", "Set", "Iterable"):
     if not hasattr(collections, attr):
         setattr(collections, attr, getattr(collections.abc, attr))
-from experta import AS, DefFacts, Fact, KnowledgeEngine, L, MATCH, NOT, Rule, TEST
+from experta import AS, DefFacts, Fact, KnowledgeEngine, L, MATCH, NOT, OR, Rule, TEST
 
 try:
     RUTA_MENU_CATERING = Path(__file__).resolve().with_name("menu_catering.csv")
@@ -205,6 +205,15 @@ class SolicitudCambioEtiqueta(Fact):
 
 class OpcionesReemplazoEtiqueta(Fact):
     """Alternativas inferidas para reemplazar una etiqueta."""
+    pass
+
+
+class PreferenciaFijadaUsuario(Fact):
+    """
+    componente: recepcion | entrada | plato_principal | postre | mesa_dulce | pata_flambeada | bebida
+    accion: fijar | quitar
+    valor: opción o opciones elegidas por el usuario (protegidas en re-inferencia)
+    """
     pass
 
 
@@ -774,6 +783,20 @@ class ReglasSeleccionYCostos:
             propuesta=propuesta,
             motivo=f"acorde a categoria predominante '{categoria}'",
         ))
+#R23c: Deducir propuesta de catering para bebidas cuando NO se solicita servicio de comida
+    @Rule(
+        EstadoProceso(continuar_presupuesto=True),
+        SolicitudServicios(servicio_comida=False, servicio_bebidas=True),
+        InferenciaEvento(categoria_predominante=MATCH.categoria),
+        NOT(PropuestaCateringSeleccionada()),
+        salience=15,
+    )
+    def R23c_deducir_propuesta_solo_bebidas(self, categoria):
+        propuesta = "lunch" if categoria in ("adolescentes", "ninos") else "cena_almuerzo"
+        self.declare(PropuestaCateringSeleccionada(
+            propuesta=propuesta,
+            motivo=f"servicio exclusivo de bebidas acorde a categoria '{categoria}'",
+        ))
 
     # R24: Seleccionar los componentes del menu deducidos desde menu_catering.csv
     @Rule(
@@ -1019,6 +1042,9 @@ class ReglasAjusteYPropuesta:
         nuevo_total = total_actual - costo_comp
         self.retract(hecho_comp)
         self.modify(hecho_pres, importe=nuevo_total)
+        for f in list(self.facts.values()):
+            if isinstance(f, CostoTotalComida):
+                self.modify(f, importe=float(f.get("importe") or 0) - costo_comp)
         self.declare(AjustePresupuestario(
             modificaciones=f"Se propone retirar {etiqueta_legible} (-{costo_comp}). Nuevo total: {nuevo_total}",
         ))
@@ -1554,7 +1580,8 @@ class ReglasContratacion:
     # R40: Congelamiento de precio (requiere propuesta aceptada + 1 mes de anticipación)
     @Rule(
         EstadoProceso(propuesta_aceptada=True),
-        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses & TEST(lambda m: m >= 1)),
+        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses),
+        TEST(lambda meses: meses >= 1),
         salience=10,
     )
     def R40_congelamiento_precio(self):
@@ -1590,8 +1617,9 @@ class ReglasContratacion:
     @Rule(
         ModificacionContratacion(
             tipo_modificacion=L("menu") | L("bebidas"),
-            dias_antes_evento=MATCH.dias & TEST(lambda d: d < 30),
+            dias_antes_evento=MATCH.dias,
         ),
+        TEST(lambda dias: dias < 30),
         salience=30,
     )
     def R42_recargo_modificacion(self, dias):
@@ -1615,9 +1643,133 @@ class MotorMenu(
     ReglasContratacion,
     KnowledgeEngine,
 ):
+    _MAPA_MODULOS = (
+        (ReglasRecepcion, "Recepción"),
+        (ReglasArmadoMenu, "Armado Menú"),
+        (ReglasAdaptacionMenu, "Adaptación"),
+        (ReglasBebidas, "Bebidas"),
+        (ReglasSeleccionYCostos, "Selección y Costos"),
+        (ReglasAjusteYPropuesta, "Ajuste y Propuesta"),
+        (ReglasContratacion, "Contratación"),
+    )
+
     def __init__(self, ruta_csv: Path | str | None = None):
         super().__init__()
         self.ruta_csv = ruta_csv
+        self._traza_reglas: list[str] = []
+        self._traza_detallada: list[dict] = []
+        self._traza_activaciones: list[dict] = []
+        self._accion_actual_registro: list[dict] | None = None
+
+    def reset(self, *args, **kwargs):
+        super().reset(*args, **kwargs)
+        self._traza_reglas = []
+        self._traza_detallada = []
+        self._traza_activaciones = []
+        self._accion_actual_registro = None
+
+    def _modulo_de_regla(self, rule_name: str) -> str:
+        for cls, etiqueta in self._MAPA_MODULOS:
+            if rule_name in cls.__dict__:
+                return etiqueta
+        return "Motor"
+
+    def declare(self, *facts):
+        for f in facts:
+            if self._accion_actual_registro is not None:
+                if not isinstance(f, CatalogoMenuItem) and type(f).__name__ != "InitialFact":
+                    self._accion_actual_registro.append({
+                        "tipo": "DECLARE",
+                        "clase": type(f).__name__,
+                        "valores": dict(f)
+                    })
+        return super().declare(*facts)
+
+    def modify(self, declared_fact, **modifiers):
+        if self._accion_actual_registro is not None:
+            self._accion_actual_registro.append({
+                "tipo": "MODIFY",
+                "clase": type(declared_fact).__name__,
+                "valores": dict(modifiers)
+            })
+        return super().modify(declared_fact, **modifiers)
+
+    def retract(self, idx_or_declared_fact):
+        if self._accion_actual_registro is not None:
+            hecho = self.facts.get(idx_or_declared_fact) if isinstance(idx_or_declared_fact, int) else idx_or_declared_fact
+            if hecho and not isinstance(hecho, CatalogoMenuItem) and type(hecho).__name__ != "InitialFact":
+                self._accion_actual_registro.append({
+                    "tipo": "RETRACT",
+                    "clase": type(hecho).__name__,
+                    "valores": dict(hecho)
+                })
+        return super().retract(idx_or_declared_fact)
+
+    def run(self, *args, **kwargs):
+        """Ejecuta el motor capturando cada regla disparada en self._traza_reglas, self._traza_detallada y self._traza_activaciones."""
+        self._traza_reglas = []
+        self._traza_detallada = []
+        self._traza_activaciones = []
+        agenda = self.agenda
+        orig_get_next = agenda.get_next
+
+        def tracing_get_next():
+            act = orig_get_next()
+            if act is not None:
+                rule_name = act.rule.__name__
+                ctx_items = {
+                    k: (f"{type(v).__name__}: {dict(v)}" if hasattr(v, "__factid__") else repr(v))
+                    for k, v in act.context.items()
+                    if not k.startswith("__")
+                }
+                ctx_str = ", ".join(f"{k}={v}" for k, v in ctx_items.items())
+                facts_no_cat = [
+                    f for f in act.facts
+                    if not isinstance(f, CatalogoMenuItem) and type(f).__name__ != "InitialFact"
+                ]
+                if not ctx_str:
+                    ctx_str = ", ".join(f"{type(f).__name__}({dict(f)})" for f in facts_no_cat)
+                orden = len(self._traza_reglas) + 1
+                self._traza_reglas.append(
+                    f"[{orden}] {rule_name} → {ctx_str or '(sin bindings)'}"
+                )
+                self._traza_detallada.append({
+                    "orden": orden,
+                    "regla": rule_name,
+                    "modulo": self._modulo_de_regla(rule_name),
+                    "hechos_entrada": [type(f).__name__ for f in facts_no_cat],
+                    "detalle": ctx_str or "(sin bindings)",
+                    "tooltip": "\n".join(
+                        [f"Regla: {rule_name} (Paso {orden})"]
+                        + [f"• {type(f).__name__}: {dict(f)}" for f in facts_no_cat]
+                    ),
+                })
+
+                # Preparar captura de acciones de esta activación
+                acciones_regla = []
+                self._accion_actual_registro = acciones_regla
+                registro_activacion = {
+                    "orden": orden,
+                    "regla": rule_name,
+                    "modulo": self._modulo_de_regla(rule_name),
+                    "contexto": ctx_items,
+                    "hechos_condicion": [
+                        {"clase": type(f).__name__, "valores": dict(f)}
+                        for f in facts_no_cat
+                    ],
+                    "acciones": acciones_regla,
+                }
+                self._traza_activaciones.append(registro_activacion)
+            else:
+                self._accion_actual_registro = None
+            return act
+
+        agenda.get_next = tracing_get_next
+        try:
+            return super().run(*args, **kwargs)
+        finally:
+            agenda.get_next = orig_get_next
+            self._accion_actual_registro = None
 
     @DefFacts()
     def cargar_hechos_catalogo_catering(self):
