@@ -496,7 +496,8 @@ class ReglasAdaptacionMenu:
     # R19: Plato específico solicitado
     @Rule(
         EstadoProceso(armado_menu=True),
-        PreferenciasGastronomicas(plato_solicitado=MATCH.plato & TEST(lambda p: bool(p and str(p).strip()))),
+        PreferenciasGastronomicas(plato_solicitado=MATCH.plato),
+        TEST(lambda plato: bool(plato and str(plato).strip())),
         PresupuestoCliente(disponible=MATCH.presupuesto),
         salience=20,
     )
@@ -509,7 +510,8 @@ class ReglasAdaptacionMenu:
     # R20: Menu especial o tipico solicitado
     @Rule(
         EstadoProceso(armado_menu=True),
-        PreferenciasGastronomicas(menu_especial=MATCH.menu_esp & TEST(lambda m: bool(m and str(m).strip()))),
+        PreferenciasGastronomicas(menu_especial=MATCH.menu_esp),
+        TEST(lambda menu_esp: bool(menu_esp and str(menu_esp).strip())),
         salience=20,
     )
     def R20_menu_especial(self, menu_esp):
@@ -823,11 +825,18 @@ class ReglasSeleccionYCostos:
             if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
         }
         texto_pref = _normalizar_texto(f"{pref or ''} {plato or ''} {menu_esp or ''}")
+        excluir_alcohol = any(
+            isinstance(f, ExclusionAlcohol) and f.get("activa")
+            for f in self.facts.values()
+        )
 
         def ordenar_categoria(cat_csv: str) -> list[dict]:
             items_cat = [it for it in catalogo if it.get("categoria") == cat_csv]
+            items_filtrados, _ = _filtrar_opciones_por_restricciones(
+                items_cat, cat_csv, restricciones, excluir_alcohol
+            )
             return sorted(
-                items_cat,
+                items_filtrados,
                 key=lambda it: _puntuar_item_catering(
                     it.get("nombre", ""), temporada, categoria, texto_pref, restricciones
                 ),
@@ -916,8 +925,20 @@ class ReglasSeleccionYCostos:
         pata_item = next((it for it in items_cierre if "pata" in _normalizar_texto(it["nombre"])), None)
         items_dulces = [it for it in items_cierre if "pata" not in _normalizar_texto(it["nombre"])]
 
-        desc_mesa_dulce = " y ".join(it["nombre"] for it in items_dulces) if items_dulces else "Mesa dulce variada"
-        desc_pata = pata_item["nombre"] if pata_item else "Pata flambeada con panes y salsas"
+        etiqueta_rest = ", ".join(sorted(restricciones))
+        if items_dulces:
+            desc_mesa_dulce = " y ".join(it["nombre"] for it in items_dulces)
+        elif restricciones:
+            desc_mesa_dulce = f"Mesa dulce (versión adaptada: {etiqueta_rest})"
+        else:
+            desc_mesa_dulce = "Mesa dulce variada"
+
+        if pata_item:
+            desc_pata = pata_item["nombre"]
+        elif restricciones and any("pata" in INCOMPATIBILIDADES_RESTRICCION.get(r, ()) for r in restricciones):
+            desc_pata = f"Pata flambeada (versión adaptada: {etiqueta_rest})"
+        else:
+            desc_pata = "Pata flambeada con panes y salsas"
         dulce_con_precio = next(
             (it for it in items_dulces if _precio_unitario_valido(it, 0) > 0),
             items_dulces[0] if items_dulces else None,
@@ -946,17 +967,40 @@ class ReglasSeleccionYCostos:
 
     # R25: Verificar compatibilidad de preparaciones con restricciones alimentarias
     @Rule(
-        RecepcionSeleccionada(),
-        EntradaSeleccionada(),
-        PlatoPrincipalSeleccionado(),
-        PostreSeleccionado(),
-        MesaDulceSeleccionada(),
-        PataFlambeadaSeleccionada(),
+        RecepcionSeleccionada(descripcion=MATCH.rec),
+        EntradaSeleccionada(descripcion=MATCH.ent),
+        PlatoPrincipalSeleccionado(descripcion=MATCH.princ),
+        PostreSeleccionado(descripcion=MATCH.postre),
+        MesaDulceSeleccionada(descripcion=MATCH.dulce),
+        PataFlambeadaSeleccionada(descripcion=MATCH.pata),
+        NOT(EstadoValidacionAlimentaria()),
         salience=30,
     )
-    def R25_verificar_compatibilidad(self):
-        self.declare(AdaptacionAlimentariaCombinada(compatible=True))
-        self.declare(EstadoValidacionAlimentaria(valido=True))
+    def R25_verificar_compatibilidad(self, rec, ent, princ, postre, dulce, pata):
+        restricciones = {
+            f.get("tipo") for f in self.facts.values()
+            if isinstance(f, RestriccionAlimentaria) and f.get("tipo")
+        }
+        hay_conflicto = False
+        if restricciones:
+            for comp in (rec, ent, princ, postre, dulce, pata):
+                elegido_norm = _normalizar_texto(comp).split("|")[0]
+                if "version adaptada:" in elegido_norm:
+                    continue
+                if any(
+                    kw in elegido_norm
+                    for r in restricciones
+                    for kw in INCOMPATIBILIDADES_RESTRICCION.get(r, ())
+                ):
+                    hay_conflicto = True
+                    break
+
+        if hay_conflicto:
+            self.declare(AdaptacionAlimentariaCombinada(compatible=False))
+            self.declare(EstadoValidacionAlimentaria(valido=False))
+        else:
+            self.declare(AdaptacionAlimentariaCombinada(compatible=True))
+            self.declare(EstadoValidacionAlimentaria(valido=True))
 
     # R26: Generar propuesta de menu si cumple condiciones
     @Rule(EstadoValidacionAlimentaria(valido=True))
@@ -1196,7 +1240,8 @@ class ReglasBebidas:
 
     # R35: Si solicita bebidas alcohólicas entonces ofrecerlas unicamente por vaso
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and "alcohol" in str(p).lower()))),
+        PedidoBebidas(preferencia=MATCH.pref),
+        TEST(lambda pref: bool(pref and "alcohol" in str(pref).lower())),
         NOT(ExclusionAlcohol(activa=True)),
         salience=10,
     )
@@ -1205,7 +1250,8 @@ class ReglasBebidas:
 
     # R36: Bebidas alcohólicas + servicio de cena entonces considerar vino para plato principal
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and "alcohol" in str(p).lower()))),
+        PedidoBebidas(preferencia=MATCH.pref),
+        TEST(lambda pref: bool(pref and "alcohol" in str(pref).lower())),
         SolicitudServicios(servicio_comida=True),
         NOT(ExclusionAlcohol(activa=True)),
         salience=10,
@@ -1223,7 +1269,8 @@ class ReglasBebidas:
 
     # R38: Preferencias de bebidas entonces considerarlas en la selección
     @Rule(
-        PedidoBebidas(preferencia=MATCH.pref & TEST(lambda p: bool(p and p != "Sin preferencias particulares"))),
+        PedidoBebidas(preferencia=MATCH.pref),
+        TEST(lambda pref: bool(pref and pref != "Sin preferencias particulares")),
         salience=10,
     )
     def R38_preferencias_bebidas(self, pref):
@@ -1568,6 +1615,15 @@ class ReglasContratacion:
 
             self.declare(AjustePresupuestario(
                 modificaciones=f"Cliente reemplazó '{comp_logico}' por: {opcion}",
+            ))
+            dias_evento = next(
+                (f.get("dias_antes_evento", 0) for f in self.facts.values() if isinstance(f, Evento)),
+                0,
+            )
+            self.declare(ModificacionContratacion(
+                tipo_modificacion="bebidas" if comp_logico == "bebida" else "menu",
+                descripcion=f"Cliente reemplazó '{comp_logico}' por: {opcion}",
+                dias_antes_evento=dias_evento,
             ))
 
         for fact in list(self.facts.values()):

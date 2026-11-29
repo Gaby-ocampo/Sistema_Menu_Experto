@@ -71,6 +71,7 @@ from Motor_menu import (
     RespuestaCliente,
     RestriccionAlimentaria,
     ServicioIncluido,
+    SolicitudCambioEtiqueta,
     SolicitudServicios,
     TemporadaClimatica,
     TipoEventoIdentificado,
@@ -600,7 +601,7 @@ class VentanaSistemaExperto(QMainWindow):
         ])
 
         self.txt_fecha = QLineEdit("2027-07-15")
-        self.txt_fecha.setPlaceholderText("Ej: 2027-07-15")
+        self.txt_fecha.setPlaceholderText("Ej: 2027-07-15, 2027/07/15, 15/07/2027 o 15-07-2027")
         self.txt_fecha.textChanged.connect(self._actualizar_mes_inferido)
 
         self.lbl_mes_inferido = QLabel("julio")
@@ -626,7 +627,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_disp_fecha.addItem("2 confirmados (No disponible)", 2)
 
         lay_ev.addRow("Tipo de evento:", self.cmb_tipo_evento)
-        lay_ev.addRow("Fecha (AAAA-MM-DD):", self.txt_fecha)
+        lay_ev.addRow("Fecha (AAAA-MM-DD / DD-MM-AAAA):", self.txt_fecha)
         lay_ev.addRow("Mes inferido:", self.lbl_mes_inferido)
         lay_ev.addRow("Cantidad de invitados:", self.spn_invitados)
         lay_ev.addRow("Presupuesto disponible ($):", self.spn_presupuesto)
@@ -661,6 +662,9 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_menu_especial = QComboBox()
         self.cmb_menu_especial.addItems(self.MENUS_ESPECIALES_CENA)
 
+        self.txt_plato_solicitado = QLineEdit()
+        self.txt_plato_solicitado.setPlaceholderText("Ej: Pollo dorado, Napolitana, etc. (opcional)")
+
         self.chk_vegana = QCheckBox("Vegana")
         self.chk_vegetariana = QCheckBox("Vegetariana")
         self.chk_celiaquia = QCheckBox("Celiaquía (Sin TACC)")
@@ -669,6 +673,13 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_mod_bebidas = QComboBox()
         self.cmb_mod_bebidas.addItems(["libre", "por_cantidad"])
 
+        self.cmb_pref_bebidas = QComboBox()
+        self.cmb_pref_bebidas.addItems([
+            "Sin preferencias particulares",
+            "Con alcohol",
+            "Solo gaseosas, agua y jugos",
+        ])
+
         lay_p2.addRow(self.chk_srv_comida)
         lay_p2.addRow(self.chk_srv_bebidas)
         lay_p2.addRow(self.chk_srv_completo)
@@ -676,11 +687,13 @@ class VentanaSistemaExperto(QMainWindow):
         lay_p2.addRow(self.lbl_inv_ninos, self.spn_inv_ninos)
         lay_p2.addRow(self.lbl_inv_adultos, self.spn_inv_adultos)
         lay_p2.addRow("Menú especial:", self.cmb_menu_especial)
+        lay_p2.addRow("Plato solicitado:", self.txt_plato_solicitado)
         lay_p2.addRow("Restricciones:", self.chk_vegana)
         lay_p2.addRow("", self.chk_vegetariana)
         lay_p2.addRow("", self.chk_celiaquia)
         lay_p2.addRow("", self.chk_lactosa)
         lay_p2.addRow("Modalidad bebidas:", self.cmb_mod_bebidas)
+        lay_p2.addRow("Preferencia bebidas:", self.cmb_pref_bebidas)
         self.stack_pasos.addWidget(envolver_scroll(grp_paso2))
 
         # ── Paso 3: Aceptar o Rechazar Propuesta ──
@@ -1103,7 +1116,7 @@ class VentanaSistemaExperto(QMainWindow):
             )
             self._actualizar_dias_hasta_evento(fecha_texto)
         else:
-            self.lbl_mes_inferido.setText("Fecha inválida (use AAAA-MM-DD)")
+            self.lbl_mes_inferido.setText("Fecha inválida (use AAAA-MM-DD, AAAA/MM/DD, DD/MM/AAAA o DD-MM-AAAA)")
             self.lbl_mes_inferido.setStyleSheet(
                 "font-weight: bold; color: #b91c1c; background: #fef2f2; "
                 "border: 1px solid #fecaca; border-radius: 4px; padding: 4px 10px;"
@@ -1177,11 +1190,13 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_srv_completo.setChecked(True)
         self.cmb_modalidad_menu.setCurrentText("unificado")
         self.cmb_menu_especial.setCurrentIndex(0)
+        self.txt_plato_solicitado.clear()
         self.chk_vegana.setChecked(False)
         self.chk_vegetariana.setChecked(True)
         self.chk_celiaquia.setChecked(False)
         self.chk_lactosa.setChecked(True)
         self.cmb_mod_bebidas.setCurrentText("libre")
+        self.cmb_pref_bebidas.setCurrentIndex(0)
         self.rb_rechazar_p3.setChecked(True)
         self.grp_modificacion.setVisible(True)
         self.chk_congelar.setChecked(False)
@@ -1199,7 +1214,14 @@ class VentanaSistemaExperto(QMainWindow):
 
     def limpiar_formulario(self):
         self._resetear_protecciones_usuario()
+        self._ultimo_motor = None
+        self._motor_ninos = None
+        self._motor_adultos = None
+        self._es_diferenciado_activo = False
+
+        self.cmb_tipo_evento.setCurrentIndex(0)
         self.txt_fecha.clear()
+        self.lbl_dias_antes.setText("—")
         self.spn_invitados.setValue(50)
         self.spn_inv_ninos.setValue(0)
         self.spn_inv_adultos.setValue(50)
@@ -1210,16 +1232,30 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_srv_completo.setChecked(False)
         self.cmb_modalidad_menu.setCurrentIndex(0)
         self.cmb_menu_especial.setCurrentIndex(0)
+        self.txt_plato_solicitado.clear()
         self.chk_vegana.setChecked(False)
         self.chk_vegetariana.setChecked(False)
         self.chk_celiaquia.setChecked(False)
         self.chk_lactosa.setChecked(False)
         self.cmb_mod_bebidas.setCurrentIndex(0)
+        self.cmb_pref_bebidas.setCurrentIndex(0)
+
+        self.rb_rechazar_p3.blockSignals(True)
         self.rb_rechazar_p3.setChecked(True)
+        self.rb_rechazar_p3.blockSignals(False)
         self.grp_modificacion.setVisible(True)
+        for cmb in self._cmb_componentes.values():
+            cmb.blockSignals(True)
+            cmb.clear()
+            cmb.blockSignals(False)
+        self._poblar_checkboxes_bebidas([])
+
         self.chk_congelar.setChecked(False)
         self.cmb_estado_pago.setCurrentIndex(0)
-        self._poblar_checkboxes_bebidas([])
+
+        self.txt_resumen.clear()
+        self.txt_reglas_disparadas.clear()
+        self.tabs.setCurrentIndex(0)
         self.ir_a_paso(0)
 
     # ── Ejecución y protección de cambios del motor ───────────
@@ -1245,6 +1281,7 @@ class VentanaSistemaExperto(QMainWindow):
             fecha=fecha_texto,
             mes=mes_inferido,
             invitados=invitados,
+            dias_antes_evento=self._dias_hasta_evento(),
         ))
         motor.declare(DisponibilidadFecha(
             eventos_confirmados=self.cmb_disp_fecha.currentData()
@@ -1267,12 +1304,12 @@ class VentanaSistemaExperto(QMainWindow):
 
         motor.declare(PreferenciasGastronomicas(
             preferencias="",
-            plato_solicitado="",
+            plato_solicitado=self.txt_plato_solicitado.text().strip(),
             menu_especial=menu_esp_sel,
         ))
         motor.declare(PedidoBebidas(
             modalidad=self.cmb_mod_bebidas.currentText(),
-            preferencia="Sin preferencias particulares",
+            preferencia=self.cmb_pref_bebidas.currentText(),
         ))
         if propuesta_forzada:
             motor.declare(PropuestaCateringSeleccionada(
@@ -1282,7 +1319,6 @@ class VentanaSistemaExperto(QMainWindow):
 
         disponible = float(self.spn_presupuesto.value()) if presupuesto is None else float(presupuesto)
         motor.declare(PresupuestoCliente(disponible=disponible))
-        motor.declare(RespuestaCliente(acepta=False))
         motor.run()
 
         # Reaplicar y proteger modificaciones explícitas del usuario tras la inferencia
@@ -1290,8 +1326,8 @@ class VentanaSistemaExperto(QMainWindow):
         return motor
 
     def _aplicar_protecciones_a_motor(self, motor: MotorMenu, invitados: int):
-        """Aplica cambios protegidos del usuario (componentes, eliminaciones y bebidas múltiples)
-        y recalcula subtotales, presupuesto y propuesta final."""
+        """Protege únicamente componentes quitados explícitamente por el usuario al re-inferir desde el Paso 2.
+        Los reemplazos de comida y bebidas los realizan las reglas R33e/R33f en el Paso 3."""
         mapa_clases = {
             "Recepción": RecepcionSeleccionada,
             "Entrada": EntradaSeleccionada,
@@ -1300,20 +1336,11 @@ class VentanaSistemaExperto(QMainWindow):
             "Mesa Dulce": MesaDulceSeleccionada,
             "Pata Flambeada": PataFlambeadaSeleccionada,
         }
-        costo_base_por_invitado = {
-            "Recepción": 1800.0,
-            "Entrada": 2200.0,
-            "Plato Principal": 4500.0,
-            "Postre": 1900.0,
-            "Mesa Dulce": 2100.0,
-            "Pata Flambeada": 2600.0,
-        }
 
         hubo_cambios = False
         srv_comida_activo = self.chk_srv_comida.isChecked()
-        srv_bebidas_activo = self.chk_srv_bebidas.isChecked()
 
-        # 1. Componentes quitados explícitamente por el usuario (solo si hay servicio de comida)
+        # Componentes quitados explícitamente por el usuario (R33f solo reemplaza, no quita)
         if srv_comida_activo:
             for etiqueta in list(self._quitar_componentes):
                 cls_fact = mapa_clases.get(etiqueta)
@@ -1323,33 +1350,6 @@ class VentanaSistemaExperto(QMainWindow):
                     if isinstance(h, cls_fact):
                         motor.retract(h)
                         hubo_cambios = True
-
-            # 2. Componentes forzados/reemplazados explícitamente por el usuario
-            for etiqueta, valor in self._overrides_componentes.items():
-                if etiqueta in self._quitar_componentes:
-                    continue
-                cls_fact = mapa_clases.get(etiqueta)
-                if not cls_fact:
-                    continue
-                actual = next((h for h in motor.facts.values() if isinstance(h, cls_fact)), None)
-                costo_ant = float(actual.get("costo") or 0) if actual else 0.0
-                unit_ant = (costo_ant / invitados) if (actual and costo_ant > 0 and invitados > 0) else costo_base_por_invitado.get(etiqueta, 2000.0)
-                nuevo_costo = unit_ant * invitados
-                nueva_desc = f"{valor} (protegido por el cliente)"
-                if actual is not None:
-                    motor.modify(actual, descripcion=nueva_desc, costo=nuevo_costo)
-                else:
-                    motor.declare(cls_fact(descripcion=nueva_desc, costo=nuevo_costo))
-                hubo_cambios = True
-
-        # 3. Bebidas múltiples protegidas (solo si hay servicio de bebidas)
-        if srv_bebidas_activo and self._bebidas_seleccionadas:
-            for h in list(motor.facts.values()):
-                if isinstance(h, BebidasSeleccionadas):
-                    motor.retract(h)
-            detalle_beb = ", ".join(self._bebidas_seleccionadas) + " (selección múltiple protegida)"
-            motor.declare(BebidasSeleccionadas(detalle=detalle_beb))
-            hubo_cambios = True
 
         if hubo_cambios:
             total_comida = 0.0
@@ -1366,14 +1366,6 @@ class VentanaSistemaExperto(QMainWindow):
                 (float(f.get("importe") or 0) for f in motor.facts.values() if isinstance(f, CostoBebidas)),
                 0.0,
             )
-            if self._bebidas_seleccionadas and costo_beb == 0.0:
-                costo_beb = float(len(self._bebidas_seleccionadas) * 1200 * invitados)
-                f_cb = next((f for f in motor.facts.values() if isinstance(f, CostoBebidas)), None)
-                if f_cb is not None:
-                    motor.modify(f_cb, importe=costo_beb)
-                else:
-                    motor.declare(CostoBebidas(importe=costo_beb))
-
             total_est = total_comida + costo_beb
             for f_pt in list(motor.facts.values()):
                 if isinstance(f_pt, PresupuestoTotalEstimado):
@@ -1382,10 +1374,8 @@ class VentanaSistemaExperto(QMainWindow):
                 if isinstance(f_pf, PropuestaFinal):
                     motor.modify(f_pf, presupuesto_menu=total_comida, presupuesto_total=total_est)
 
-            mod_txt = "Cambios protegidos por el cliente: " + ", ".join(
-                [f"sin {e}" for e in sorted(self._quitar_componentes)]
-                + [f"{e}={v}" for e, v in self._overrides_componentes.items()]
-                + (["bebidas=" + " | ".join(self._bebidas_seleccionadas)] if self._bebidas_seleccionadas else [])
+            mod_txt = "Componentes quitados por el cliente: " + ", ".join(
+                f"sin {e}" for e in sorted(self._quitar_componentes)
             )
             motor.declare(AjustePresupuestario(modificaciones=mod_txt))
 
@@ -1395,7 +1385,7 @@ class VentanaSistemaExperto(QMainWindow):
         if not mes_inferido:
             QMessageBox.warning(
                 self, "Fecha inválida",
-                "Ingresá una fecha válida (AAAA-MM-DD, p.ej. 2027-07-15) para inferir el mes.",
+                "Ingresá una fecha válida (AAAA-MM-DD, AAAA/MM/DD, DD/MM/AAAA o DD-MM-AAAA, p.ej. 2027-07-15 o 15/07/2027) para inferir el mes.",
             )
             return
 
@@ -1448,14 +1438,53 @@ class VentanaSistemaExperto(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Error al ejecutar el motor", str(exc))
 
+    def _ejecutar_cambio_etiqueta_en_motor(self, motor: MotorMenu, etiqueta: str, opcion_elegida: str):
+        """Dispara R33c -> R33e -> R33f (y R42 si corresponde) sobre un motor existente."""
+        for f in list(motor.facts.values()):
+            if isinstance(f, RespuestaCliente):
+                motor.retract(f)
+            elif isinstance(f, SolicitudCambioEtiqueta):
+                motor.retract(f)
+            elif isinstance(f, EstadoProceso) and f.get("propuesta_aceptada") is True:
+                motor.retract(f)
+        for pf in list(motor.facts.values()):
+            if isinstance(pf, PropuestaFinal) and pf.get("aceptada") is True:
+                motor.modify(pf, aceptada=False)
+
+        motor.declare(RespuestaCliente(acepta=False))
+        motor.declare(SolicitudCambioEtiqueta(etiqueta=etiqueta, opcion_elegida=""))
+        motor.run()
+
+        for f in list(motor.facts.values()):
+            if isinstance(f, SolicitudCambioEtiqueta):
+                motor.retract(f)
+        motor.declare(SolicitudCambioEtiqueta(etiqueta=etiqueta, opcion_elegida=opcion_elegida))
+        motor.run()
+
     def confirmar_actualizacion_y_reinferir(self):
         if not self._ultimo_motor:
             QMessageBox.information(self, "Sin propuesta", "Primero ejecutá la inferencia en el Paso 2.")
             return
 
         OPCION_QUITAR = "— Quitar componente —"
-        self._overrides_componentes.clear()
+        mapa_clases = {
+            "Recepción": RecepcionSeleccionada,
+            "Entrada": EntradaSeleccionada,
+            "Plato Principal": PlatoPrincipalSeleccionado,
+            "Postre": PostreSeleccionado,
+            "Mesa Dulce": MesaDulceSeleccionada,
+            "Pata Flambeada": PataFlambeadaSeleccionada,
+        }
+
+        motores_objetivo = (
+            [m for m in (self._motor_ninos, self._motor_adultos) if m is not None]
+            if self._es_diferenciado_activo
+            else [self._ultimo_motor]
+        )
+        motor_ref = motores_objetivo[0]
+
         self._quitar_componentes.clear()
+        cambios_etiqueta: list[tuple[str, str]] = []
 
         for etiqueta, cmb in self._cmb_componentes.items():
             seleccion = cmb.currentText()
@@ -1463,21 +1492,47 @@ class VentanaSistemaExperto(QMainWindow):
                 continue
             if seleccion == OPCION_QUITAR:
                 self._quitar_componentes.add(etiqueta)
+                self._overrides_componentes.pop(etiqueta, None)
             else:
-                self._overrides_componentes[etiqueta] = seleccion
+                cls_fact = mapa_clases.get(etiqueta)
+                actual_fact = next((f for f in motor_ref.facts.values() if isinstance(f, cls_fact)), None) if cls_fact else None
+                actual_desc = (actual_fact.get("descripcion") or "") if actual_fact else ""
+                if seleccion != actual_desc:
+                    self._overrides_componentes[etiqueta] = seleccion
+                    cambios_etiqueta.append((etiqueta, seleccion))
 
-        self._bebidas_seleccionadas = [
+        bebidas_marcadas = [
             chk.text().strip()
             for chk in self._chk_bebidas_multi
             if chk.isEnabled() and chk.isChecked()
         ]
+        bebidas_actuales: list[str] = []
+        for f in motor_ref.facts.values():
+            if isinstance(f, BebidasSeleccionadas):
+                det = (f.get("detalle") or "").strip()
+                if ":" in det:
+                    det = det.split(":", 1)[1].strip()
+                bebidas_actuales = [p.strip() for p in det.split(",") if p.strip()]
+        if bebidas_marcadas and set(bebidas_marcadas) != set(bebidas_actuales):
+            self._bebidas_seleccionadas = bebidas_marcadas
+            cambios_etiqueta.append(("bebida", ", ".join(bebidas_marcadas)))
 
-        # Re-ejecutar inferencia respetando los cambios protegidos del usuario
-        self.ejecutar_inferencia(ir_paso3=False)
+        for motor in motores_objetivo:
+            for etiq, opc in cambios_etiqueta:
+                self._ejecutar_cambio_etiqueta_en_motor(motor, etiq, opc)
+            if self._quitar_componentes:
+                self._aplicar_protecciones_a_motor(motor, max(1, self.spn_invitados.value()))
+
+        if self._es_diferenciado_activo and self._motor_ninos and self._motor_adultos:
+            self._mostrar_resultados_diferenciados(self._motor_ninos, self._motor_adultos)
+        else:
+            self._mostrar_resultados(self._ultimo_motor, list(self._ultimo_motor.facts.values()))
+        self._actualizar_desplegables_modificacion(list(self._ultimo_motor.facts.values()))
+
         QMessageBox.information(
             self,
-            "Re-inferencia completada",
-            "Se volvió a ejecutar la inferencia manteniendo y protegiendo tus modificaciones.",
+            "Modificación aplicada",
+            "Se aplicaron los cambios mediante las reglas del motor (R33e/R33f).",
         )
 
     def _aplicar_aceptacion_en_motores(self, acepta: bool):
@@ -1492,16 +1547,10 @@ class VentanaSistemaExperto(QMainWindow):
                     motor.retract(f)
                 elif isinstance(f, EstadoPago):
                     motor.retract(f)
+                elif isinstance(f, EstadoProceso) and f.get("propuesta_rechazada") is True:
+                    motor.retract(f)
             motor.declare(RespuestaCliente(acepta=acepta))
-            if acepta:
-                motor.declare(EstadoProceso(propuesta_aceptada=True))
-                for pf in list(motor.facts.values()):
-                    if isinstance(pf, PropuestaFinal):
-                        motor.modify(pf, aceptada=True)
-            else:
-                for pf in list(motor.facts.values()):
-                    if isinstance(pf, PropuestaFinal):
-                        motor.modify(pf, aceptada=False)
+            motor.run()
 
         if self._es_diferenciado_activo and self._motor_ninos and self._motor_adultos:
             self._mostrar_resultados_diferenciados(self._motor_ninos, self._motor_adultos)
@@ -1530,22 +1579,15 @@ class VentanaSistemaExperto(QMainWindow):
                     motor.retract(f)
                 elif isinstance(f, EstadoPago):
                     motor.retract(f)
+                elif isinstance(f, CongelamientoPrecio):
+                    motor.retract(f)
+                elif isinstance(f, EstadoProceso) and f.get("propuesta_rechazada") is True:
+                    motor.retract(f)
             motor.declare(RespuestaCliente(acepta=acepta))
-
-            if acepta:
-                motor.declare(EstadoProceso(propuesta_aceptada=True))
-                for pf in list(motor.facts.values()):
-                    if isinstance(pf, PropuestaFinal):
-                        motor.modify(pf, aceptada=True)
-
             if congelar:
                 motor.declare(CongelamientoPrecio(acordado=True, meses_anticipacion=max(1, dias_antes // 30)))
-
             motor.declare(EstadoPago(estado=estado_pago))
-            if acepta and estado_pago in ("adelanto_realizado", "pago_confirmado"):
-                motor.declare(EstadoProceso(fecha_reservada=True))
-            elif acepta:
-                motor.declare(EstadoProceso(fecha_reservada=False))
+            motor.run()
 
         if self._es_diferenciado_activo and self._motor_ninos and self._motor_adultos:
             self._mostrar_resultados_diferenciados(self._motor_ninos, self._motor_adultos)
@@ -1554,11 +1596,13 @@ class VentanaSistemaExperto(QMainWindow):
             self._mostrar_resultados(self._ultimo_motor, hechos)
 
         estado_txt = "Propuesta ACEPTADA" if acepta else "Propuesta RECHAZADA"
-        reserva_txt = (
-            "Fecha RESERVADA"
-            if (acepta and estado_pago in ("adelanto_realizado", "pago_confirmado"))
-            else "Fecha NO reservada"
+        fecha_reservada = any(
+            f.get("fecha_reservada") is True
+            for m in motores_objetivo
+            for f in m.facts.values()
+            if isinstance(f, EstadoProceso)
         )
+        reserva_txt = "Fecha RESERVADA" if fecha_reservada else "Fecha NO reservada"
         texto_mostrar_pago = self.cmb_estado_pago.currentText()
         QMessageBox.information(self, "Contratación", f"{estado_txt}\n{reserva_txt}\nPago: {texto_mostrar_pago}")
 
@@ -1629,6 +1673,16 @@ class VentanaSistemaExperto(QMainWindow):
                 lineas.append(f"  ⚠ [Niños] {aj}")
             for aj in ajustes_a:
                 lineas.append(f"  ⚠ [Adultos] {aj}")
+            lineas.append("")
+
+        recargos_n = [e.get("recargo") for e in motor_ninos.facts.values() if isinstance(e, EstadoProceso) and e.get("recargo")]
+        recargos_a = [e.get("recargo") for e in motor_adultos.facts.values() if isinstance(e, EstadoProceso) and e.get("recargo")]
+        if recargos_n or recargos_a:
+            lineas.append("RECARGO POR MODIFICACIÓN")
+            for rec_txt in recargos_n:
+                lineas.append(f"  ⚠ [Niños] {rec_txt}")
+            for rec_txt in recargos_a:
+                lineas.append(f"  ⚠ [Adultos] {rec_txt}")
             lineas.append("")
 
         texto_final = "\n".join(lineas)
@@ -1747,6 +1801,13 @@ class VentanaSistemaExperto(QMainWindow):
             lineas.append("AJUSTES Y CAMBIOS APLICADOS")
             for aj in ajustes:
                 lineas.append(f"  ⚠ {aj.get('modificaciones')}")
+            lineas.append("")
+
+        recargos = [e.get("recargo") for e in estados if e.get("recargo")]
+        if recargos:
+            lineas.append("RECARGO POR MODIFICACIÓN")
+            for rec_txt in recargos:
+                lineas.append(f"  ⚠ {rec_txt}")
             lineas.append("")
 
         val_pres = obtener(EstadoValidacionPresupuestaria)
