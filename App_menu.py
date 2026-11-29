@@ -1,7 +1,9 @@
 import sys
+import tempfile
 from datetime import date, datetime
+from pathlib import Path
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -421,33 +423,72 @@ class VentanaSistemaExperto(QMainWindow):
         self._construir_ui()
         self.cargar_caso_base()
 
+    def _generar_iconos_controles(self) -> tuple[str, str, str]:
+        """Genera iconos PNG nítidos (flechas y tilde) para SpinBox, ComboBox y CheckBox."""
+        carpeta = Path(tempfile.gettempdir()) / "sistema_menu_ui"
+        carpeta.mkdir(parents=True, exist_ok=True)
+
+        def guardar_icono(nombre: str, dibujar_fn) -> str:
+            ruta = carpeta / nombre
+            pm = QPixmap(14, 14)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            dibujar_fn(p)
+            p.end()
+            pm.save(str(ruta), "PNG")
+            return ruta.as_posix()
+
+        pen_flecha = QPen(QColor("#334155"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+
+        def dibujar_arriba(p: QPainter):
+            p.setPen(pen_flecha)
+            p.drawPolyline([QPointF(3.5, 9.0), QPointF(7.0, 5.0), QPointF(10.5, 9.0)])
+
+        def dibujar_abajo(p: QPainter):
+            p.setPen(pen_flecha)
+            p.drawPolyline([QPointF(3.5, 5.0), QPointF(7.0, 9.0), QPointF(10.5, 5.0)])
+
+        def dibujar_check(p: QPainter):
+            p.setPen(QPen(QColor("#ffffff"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline([QPointF(2.8, 7.2), QPointF(5.8, 10.2), QPointF(11.2, 3.8)])
+
+        return (
+            guardar_icono("arrow_up.png", dibujar_arriba),
+            guardar_icono("arrow_down.png", dibujar_abajo),
+            guardar_icono("check_white.png", dibujar_check),
+        )
+
     def _aplicar_estilos_accesibles(self):
         _aplicar_tema_blanco_estatico()
+        icon_up, icon_down, icon_check = self._generar_iconos_controles()
         self.setStyleSheet("""
             QMainWindow, QWidget {
-                background-color: #ffffff;
+                background-color: #f1f5f9;
                 color: #0f172a;
                 font-family: "Segoe UI";
                 font-size: 14px;
             }
             QScrollArea, QStackedWidget, QSplitter {
-                background-color: #ffffff;
+                background-color: #f1f5f9;
+                border: none;
             }
             QGroupBox {
                 background-color: #ffffff;
                 font-size: 15px;
                 font-weight: bold;
                 border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                margin-top: 12px;
-                padding-top: 14px;
+                border-radius: 8px;
+                margin-top: 14px;
+                padding: 16px 12px 12px 12px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
-                left: 12px;
-                padding: 0 6px;
+                left: 14px;
+                padding: 2px 8px;
                 color: #1e293b;
                 background-color: #ffffff;
+                border-radius: 4px;
             }
             QLabel, QCheckBox, QRadioButton {
                 background-color: transparent;
@@ -461,7 +502,7 @@ class VentanaSistemaExperto(QMainWindow):
             QCheckBox::indicator {
                 width: 18px;
                 height: 18px;
-                border: 2px solid #334155;
+                border: 2px solid #64748b;
                 border-radius: 4px;
                 background-color: #ffffff;
             }
@@ -472,6 +513,7 @@ class VentanaSistemaExperto(QMainWindow):
             QCheckBox::indicator:checked {
                 border: 2px solid #1d4ed8;
                 background-color: #2563eb;
+                image: url("__ICON_CHECK__");
             }
             QCheckBox::indicator:disabled {
                 border: 2px solid #cbd5e1;
@@ -481,27 +523,98 @@ class VentanaSistemaExperto(QMainWindow):
                 background-color: #ffffff;
                 color: #0f172a;
                 border: 1px solid #cbd5e1;
-                border-radius: 4px;
-                min-height: 30px;
-                padding: 3px 8px;
+                border-radius: 6px;
+                min-height: 32px;
+                padding: 3px 10px;
                 font-size: 14px;
+            }
+            QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+                border: 2px solid #2563eb;
+            }
+            QComboBox {
+                padding-right: 30px;
+            }
+            QComboBox::drop-down {
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                width: 28px;
+                border-left: 1px solid #cbd5e1;
+                border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+                background-color: #f8fafc;
+            }
+            QComboBox::drop-down:hover {
+                background-color: #e2e8f0;
+            }
+            QComboBox::down-arrow {
+                image: url("__ICON_DOWN__");
+                width: 12px;
+                height: 12px;
+            }
+            QSpinBox, QDoubleSpinBox {
+                padding-right: 28px;
+            }
+            QSpinBox::up-button, QDoubleSpinBox::up-button {
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                width: 26px;
+                border-left: 1px solid #cbd5e1;
+                border-bottom: 1px solid #e2e8f0;
+                border-top-right-radius: 6px;
+                background-color: #f8fafc;
+            }
+            QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover {
+                background-color: #e2e8f0;
+            }
+            QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed {
+                background-color: #cbd5e1;
+            }
+            QSpinBox::down-button, QDoubleSpinBox::down-button {
+                subcontrol-origin: border;
+                subcontrol-position: bottom right;
+                width: 26px;
+                border-left: 1px solid #cbd5e1;
+                border-bottom-right-radius: 6px;
+                background-color: #f8fafc;
+            }
+            QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
+                background-color: #e2e8f0;
+            }
+            QSpinBox::down-button:pressed, QDoubleSpinBox::down-button:pressed {
+                background-color: #cbd5e1;
+            }
+            QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+                image: url("__ICON_UP__");
+                width: 12px;
+                height: 12px;
+            }
+            QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+                image: url("__ICON_DOWN__");
+                width: 12px;
+                height: 12px;
             }
             QComboBox QAbstractItemView {
                 background-color: #ffffff;
                 color: #0f172a;
+                border: 1px solid #cbd5e1;
                 selection-background-color: #2563eb;
                 selection-color: #ffffff;
             }
             QPushButton {
-                background-color: #f1f5f9;
-                color: #0f172a;
+                background-color: #ffffff;
+                color: #1e293b;
                 border: 1px solid #cbd5e1;
-                border-radius: 5px;
-                min-height: 32px;
-                padding: 6px 14px;
+                border-radius: 6px;
+                min-height: 34px;
+                padding: 6px 15px;
                 font-size: 14px;
+                font-weight: 600;
             }
             QPushButton:hover {
+                background-color: #f8fafc;
+                border-color: #94a3b8;
+            }
+            QPushButton:pressed {
                 background-color: #e2e8f0;
             }
             QPushButton:disabled {
@@ -512,33 +625,39 @@ class VentanaSistemaExperto(QMainWindow):
             QTabWidget::pane {
                 background-color: #ffffff;
                 border: 1px solid #cbd5e1;
-                border-radius: 4px;
+                border-radius: 6px;
             }
             QTabBar::tab {
-                background-color: #f1f5f9;
-                color: #334155;
+                background-color: #e2e8f0;
+                color: #475569;
                 border: 1px solid #cbd5e1;
                 border-bottom: none;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
                 font-size: 14px;
                 font-weight: bold;
-                padding: 8px 16px;
-                margin-right: 2px;
+                padding: 9px 18px;
+                margin-right: 3px;
+            }
+            QTabBar::tab:hover {
+                background-color: #f1f5f9;
+                color: #1e293b;
             }
             QTabBar::tab:selected {
                 background-color: #ffffff;
-                color: #0f172a;
+                color: #1d4ed8;
+                border-top: 3px solid #2563eb;
             }
             QTextEdit {
                 background-color: #ffffff;
                 color: #0f172a;
                 border: none;
+                padding: 10px;
                 font-family: "Consolas", "Segoe UI";
                 font-size: 14px;
                 line-height: 1.4;
             }
-        """)
+        """.replace("__ICON_UP__", icon_up).replace("__ICON_DOWN__", icon_down).replace("__ICON_CHECK__", icon_check))
 
     def _construir_ui(self):
         central = QWidget()
@@ -611,7 +730,7 @@ class VentanaSistemaExperto(QMainWindow):
         )
 
         self.spn_invitados = QSpinBox()
-        self.spn_invitados.setRange(1, 5000)
+        self.spn_invitados.setRange(0, 5000)
         self.spn_invitados.setValue(200)
 
         self.spn_presupuesto = QDoubleSpinBox()
@@ -644,6 +763,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_srv_bebidas = QCheckBox("Servicio de bebidas")
         self.chk_srv_bebidas.setChecked(True)
         self.chk_srv_completo = QCheckBox("Servicio completo")
+        self.chk_srv_completo.toggled.connect(self._on_servicio_completo_toggled)
 
         self.cmb_modalidad_menu = QComboBox()
         self.cmb_modalidad_menu.addItems(["unificado", "diferenciado"])
@@ -713,16 +833,34 @@ class VentanaSistemaExperto(QMainWindow):
 
         # Botón Continuar solo en Paso 1 (en Paso 2 se va al Paso 3 al ejecutar inferencia)
         self.btn_continuar = QPushButton("Continuar →")
-        self.btn_continuar.setStyleSheet(
-            "font-weight: bold; background: #2563eb; color: white; border-radius: 5px;"
-        )
+        self.btn_continuar.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #2563eb;
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+            }
+            QPushButton:hover { background-color: #1d4ed8; }
+            QPushButton:pressed { background-color: #1e40af; }
+        """)
         self.btn_continuar.clicked.connect(self.paso_siguiente)
         nav_pasos.addWidget(self.btn_continuar)
 
         self.btn_evaluar = QPushButton("Ejecutar Inferencia")
-        self.btn_evaluar.setStyleSheet(
-            "font-weight: bold; background: #16a34a; color: white; border-radius: 5px;"
-        )
+        self.btn_evaluar.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #059669;
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+            }
+            QPushButton:hover { background-color: #047857; }
+            QPushButton:pressed { background-color: #065f46; }
+        """)
         self.btn_evaluar.clicked.connect(self.iniciar_inferencia_animada)
         nav_pasos.addWidget(self.btn_evaluar)
 
@@ -858,9 +996,18 @@ class VentanaSistemaExperto(QMainWindow):
         lay_mod.addRow(grp_beb_multi)
 
         self.btn_aplicar_cambios = QPushButton("Confirmar actualización y re-inferir")
-        self.btn_aplicar_cambios.setStyleSheet(
-            "font-weight: bold; background: #d97706; color: white; border-radius: 5px;"
-        )
+        self.btn_aplicar_cambios.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #d97706;
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+            }
+            QPushButton:hover { background-color: #b45309; }
+            QPushButton:pressed { background-color: #92400e; }
+        """)
         self.btn_aplicar_cambios.clicked.connect(self.confirmar_actualizacion_y_reinferir)
         lay_mod.addRow(self.btn_aplicar_cambios)
 
@@ -895,9 +1042,18 @@ class VentanaSistemaExperto(QMainWindow):
         )
 
         self.btn_confirmar_contratacion = QPushButton("Confirmar contratación")
-        self.btn_confirmar_contratacion.setStyleSheet(
-            "font-weight: bold; background: #0f766e; color: white; border-radius: 5px;"
-        )
+        self.btn_confirmar_contratacion.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #0f766e;
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+            }
+            QPushButton:hover { background-color: #115e59; }
+            QPushButton:pressed { background-color: #134e4a; }
+        """)
         self.btn_confirmar_contratacion.clicked.connect(self.aplicar_contratacion_paso4)
 
         lay_contr.addRow(self.lbl_estado_acepta_p4)
@@ -948,6 +1104,11 @@ class VentanaSistemaExperto(QMainWindow):
         else:
             self.grp_modificacion.setVisible(True)
             self._aplicar_aceptacion_en_motores(acepta=False)
+
+    def _on_servicio_completo_toggled(self, checked: bool):
+        if checked:
+            self.chk_srv_comida.setChecked(True)
+            self.chk_srv_bebidas.setChecked(True)
 
     def _actualizar_campos_diferenciados(self, modalidad: str):
         es_dif = (modalidad == "diferenciado")
@@ -1147,26 +1308,35 @@ class VentanaSistemaExperto(QMainWindow):
         self.btn_evaluar.setEnabled(False)
         self.btn_evaluar.setText("⏳ Ejecutando inferencia...")
         self.btn_evaluar.setStyleSheet(
-            "font-weight: bold; background: #0284c7; color: white; border-radius: 5px;"
+            "font-weight: bold; background-color: #0284c7; color: #ffffff; border: none; border-radius: 6px; padding: 8px 18px;"
         )
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #0284c7; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #0284c7; border-radius: 6px; }")
         QTimer.singleShot(280, self._completar_inferencia_animada)
 
     def _completar_inferencia_animada(self):
         self.ejecutar_inferencia(ir_paso3=True)
-        self.tabs.setStyleSheet("QTabWidget::pane { border: 2px solid #16a34a; border-radius: 4px; }")
+        self.tabs.setStyleSheet("QTabWidget::pane { background-color: #ffffff; border: 2px solid #059669; border-radius: 6px; }")
         self.btn_evaluar.setText("✓ Inferencia actualizada")
         self.btn_evaluar.setStyleSheet(
-            "font-weight: bold; background: #15803d; color: white; border-radius: 5px;"
+            "font-weight: bold; background-color: #047857; color: #ffffff; border: none; border-radius: 6px; padding: 8px 18px;"
         )
         QTimer.singleShot(700, self._restaurar_boton_inferencia)
 
     def _restaurar_boton_inferencia(self):
         self.tabs.setStyleSheet("")
         self.btn_evaluar.setText("Ejecutar Inferencia")
-        self.btn_evaluar.setStyleSheet(
-            "font-weight: bold; background: #16a34a; color: white; border-radius: 5px;"
-        )
+        self.btn_evaluar.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #059669;
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+            }
+            QPushButton:hover { background-color: #047857; }
+            QPushButton:pressed { background-color: #065f46; }
+        """)
         self.btn_evaluar.setEnabled(True)
 
     # ── Casos predefinidos ───────────────────────────────────
@@ -1222,10 +1392,10 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_tipo_evento.setCurrentIndex(0)
         self.txt_fecha.clear()
         self.lbl_dias_antes.setText("—")
-        self.spn_invitados.setValue(50)
+        self.spn_invitados.setValue(0)
         self.spn_inv_ninos.setValue(0)
-        self.spn_inv_adultos.setValue(50)
-        self.spn_presupuesto.setValue(2500000)
+        self.spn_inv_adultos.setValue(0)
+        self.spn_presupuesto.setValue(0)
         self.cmb_disp_fecha.setCurrentIndex(0)
         self.chk_srv_comida.setChecked(True)
         self.chk_srv_bebidas.setChecked(False)
@@ -1392,6 +1562,7 @@ class VentanaSistemaExperto(QMainWindow):
         modalidad = self.cmb_modalidad_menu.currentText()
         tipo_evento = self.cmb_tipo_evento.currentText()
         inv_total = self.spn_invitados.value()
+        self._resetear_protecciones_usuario()
 
         try:
             self._motor_ninos = None

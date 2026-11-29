@@ -351,14 +351,16 @@ print("Definición de hechos cargada correctamente.")
 
 class ReglasRecepcion:
 
-    # R1: Contratación del servicio completo
-    @Rule(SolicitudServicios(servicio_completo=True))
-    def R1_servicio_completo(self):
+    # R1: Contratación del servicio completo habilita comida, bebidas y todos los servicios
+    @Rule(AS.sol << SolicitudServicios(servicio_completo=True), salience=40)
+    def R1_servicio_completo(self, sol):
         for srv in (
             "catering", "DJ", "ornamentacion", "manteleria",
-            "comida", "incluye tematica", "mozo",
+            "comida", "bebidas", "incluye tematica", "mozo",
         ):
             self.declare(ServicioIncluido(nombre=srv))
+        if not sol.get("servicio_comida") or not sol.get("servicio_bebidas"):
+            self.modify(sol, servicio_comida=True, servicio_bebidas=True)
 
     # R2: Hay 0 o 1 eventos confirmados
     @Rule(DisponibilidadFecha(eventos_confirmados=L(0) | L(1)))
@@ -1083,14 +1085,14 @@ print("Bloque ReglasSeleccionYCostos cargado.")
 class ReglasAjusteYPropuesta:
 
     def _retirar_y_actualizar(self, hecho_comp, costo_comp, hecho_pres, total_actual, etiqueta_legible):
-        nuevo_total = total_actual - costo_comp
+        nuevo_total = round(total_actual - costo_comp, 2)
         self.retract(hecho_comp)
         self.modify(hecho_pres, importe=nuevo_total)
         for f in list(self.facts.values()):
             if isinstance(f, CostoTotalComida):
-                self.modify(f, importe=float(f.get("importe") or 0) - costo_comp)
+                self.modify(f, importe=round(float(f.get("importe") or 0) - costo_comp, 2))
         self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone retirar {etiqueta_legible} (-{costo_comp}). Nuevo total: {nuevo_total}",
+            modificaciones=f"Se propone retirar {etiqueta_legible} (-{costo_comp:.2f}). Nuevo total: {nuevo_total:.2f}",
         ))
 
     # R29: Si el presupuesto estimado supera al disponible entonces iniciar ajuste
@@ -1142,12 +1144,27 @@ class ReglasAjusteYPropuesta:
     def R32_retirar_mesa_dulce_o_pata(self, mesa, c_mesa, pres, total):
         self._retirar_y_actualizar(mesa, c_mesa, pres, total, "la mesa dulce")
 
+    # R32 (cont.): Ajuste activo + sin recepción, entrada ni mesa dulce entonces retirar pata flambeada
+    @Rule(
+        EstadoProceso(ajuste_presupuestario=True),
+        NOT(RecepcionSeleccionada()),
+        NOT(EntradaSeleccionada()),
+        NOT(MesaDulceSeleccionada()),
+        AS.pata << PataFlambeadaSeleccionada(costo=MATCH.c_pata),
+        AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
+        PresupuestoCliente(disponible=MATCH.disponible),
+        TEST(lambda total, disponible: total > disponible),
+    )
+    def R32_retirar_pata_flambeada(self, pata, c_pata, pres, total):
+        self._retirar_y_actualizar(pata, c_pata, pres, total, "la pata flambeada")
+
     # R32b: Si sigue excedido y la bebida es "libre" entonces pasar a "por_cantidad"
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         NOT(MesaDulceSeleccionada()),
+        NOT(PataFlambeadaSeleccionada()),
         SolicitudServicios(servicio_bebidas=True),
         AS.ped_beb << PedidoBebidas(modalidad="libre"),
         AS.c_beb << CostoBebidas(importe=MATCH.costo_beb_actual),
@@ -1159,14 +1176,14 @@ class ReglasAjusteYPropuesta:
     )
     def R32b_ajustar_modalidad_bebidas(self, ped_beb, c_beb, costo_beb_actual, invitados, pres, total):
         nuevo_costo_bebidas = 1500 * invitados
-        ahorro = costo_beb_actual - nuevo_costo_bebidas
-        nuevo_total = total - ahorro
+        ahorro = round(costo_beb_actual - nuevo_costo_bebidas, 2)
+        nuevo_total = round(total - ahorro, 2)
 
         self.modify(ped_beb, modalidad="por_cantidad")
         self.modify(c_beb, importe=nuevo_costo_bebidas)
         self.modify(pres, importe=nuevo_total)
         self.declare(AjustePresupuestario(
-            modificaciones=f"Se propone cambiar bebidas de 'libre' a 'por_cantidad' (-{ahorro}). Nuevo total: {nuevo_total}",
+            modificaciones=f"Se propone cambiar bebidas de 'libre' a 'por_cantidad' (-{ahorro:.2f}). Nuevo total: {nuevo_total:.2f}",
         ))
 
     # R32c: Caso final sin salida entonces avisar al cliente y proponer cambiar plato principal
@@ -1175,6 +1192,7 @@ class ReglasAjusteYPropuesta:
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         NOT(MesaDulceSeleccionada()),
+        NOT(PataFlambeadaSeleccionada()),
         CostoBebidas(importe=MATCH.c_beb),
         Evento(invitados=MATCH.invitados),
         PresupuestoTotalEstimado(importe=MATCH.total),
