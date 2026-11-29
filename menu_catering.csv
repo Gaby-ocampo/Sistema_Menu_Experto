@@ -1,0 +1,61 @@
+propuesta,categoria,nombre,precio por plato,activo
+cena_almuerzo,recepcion,1 trago largo + 1 bocadito frio o caliente,4800,TRUE
+cena_almuerzo,entrada,Brochets de pollo c/ ensalada verde,5500,TRUE
+cena_almuerzo,entrada,Vittel Tone,7800,TRUE
+cena_almuerzo,entrada,Lengua a la Vinagreta,5200,TRUE
+cena_almuerzo,entrada,Canastas crocantes de pollo,5400,TRUE
+cena_almuerzo,entrada,Bolsitos de jamon y queso,4600,TRUE
+cena_almuerzo,plato_principal,Arrollado de pollo con ensalada rusa,9500,TRUE
+cena_almuerzo,plato_principal,Napolitana con fritas o ensalada rusa,11200,TRUE
+cena_almuerzo,plato_principal,Pollo dorado con papas doradas,9800,TRUE
+cena_almuerzo,plato_principal,Pollo a la naranja con arroz primaveral,10200,TRUE
+cena_almuerzo,plato_principal,Otros a eleccion,11500,TRUE
+cena_almuerzo,postre,Casata,4500,TRUE
+cena_almuerzo,postre,Trifle de chocolate o frutilla,5300,TRUE
+cena_almuerzo,postre,Canasta de chocolate,5600,TRUE
+cena_almuerzo,postre,Frutilla con crema,4900,TRUE
+cena_almuerzo,postre,Budin de pan,3800,TRUE
+cena_almuerzo,postre,Flan,4000,TRUE
+cena_almuerzo,postre,Ensalada de fruta,4200,TRUE
+cena_almuerzo,postre,Helado,4600,TRUE
+cena_almuerzo,bebida,Coca-Cola,2200,TRUE
+cena_almuerzo,bebida,Fanta,2100,TRUE
+cena_almuerzo,bebida,Sprite,2100,TRUE
+cena_almuerzo,bebida,Soda,1500,TRUE
+cena_almuerzo,bebida,Vino,5800,TRUE
+cena_almuerzo,bebida,Sidra,4200,TRUE
+cena_almuerzo,bebida,Agua mineral,1800,TRUE
+cena_almuerzo,bebida,Agua saborizada,2000,TRUE
+cena_almuerzo,bebida,Hielo,1200,TRUE
+cena_almuerzo,bebida,Fernet Branca,6500,TRUE
+cena_almuerzo,mitad_de_fiesta,Pata flambeada,8900,TRUE
+cena_almuerzo,mitad_de_fiesta,Masas finas,5500,TRUE
+cena_almuerzo,mitad_de_fiesta,Mesa dulce,7200,TRUE
+lunch,recepcion,1 trago + bocaditos frio o calientes,4500,TRUE
+lunch,lunch,"Empanadas de pollo, carne y queso",5200,TRUE
+lunch,lunch,Pizzetas,4400,TRUE
+lunch,lunch,Brochets de pollo,5300,TRUE
+lunch,lunch,Sandwich de miga,4900,TRUE
+lunch,lunch,Papas fritas,3500,TRUE
+lunch,lunch,Arrolladitos,4700,TRUE
+lunch,lunch,Chips,4600,TRUE
+lunch,lunch,Hamburguesas,6400,TRUE
+lunch,postre,Frutillas con crema,4900,TRUE
+lunch,postre,Tiramisu helado,5400,TRUE
+lunch,postre,Flan,4000,TRUE
+lunch,postre,Budin de pan,3800,TRUE
+lunch,postre,Mousse triple con salsa,5500,TRUE
+lunch,postre,Casata,4500,TRUE
+lunch,postre,Helado,4600,TRUE
+lunch,bebida,Coca-Cola,2200,TRUE
+lunch,bebida,Fanta,2100,TRUE
+lunch,bebida,Sprite,2100,TRUE
+lunch,bebida,Soda,1500,TRUE
+lunch,bebida,Agua mineral,1800,TRUE
+lunch,bebida,Vino 3/4,5800,TRUE
+lunch,bebida,Sidra,4200,TRUE
+lunch,bebida,Hielo,1200,TRUE
+lunch,bebida,Fernet Branca,6500,TRUE
+lunch,final_de_fiesta,Pata flambeada,8900,TRUE
+lunch,final_de_fiesta,Masas y bombones,5800,TRUE
+lunch,final_de_fiesta,Mesa dulce,7200,TRUE
