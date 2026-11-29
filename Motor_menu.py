@@ -1019,6 +1019,9 @@ class ReglasAjusteYPropuesta:
         nuevo_total = total_actual - costo_comp
         self.retract(hecho_comp)
         self.modify(hecho_pres, importe=nuevo_total)
+        for f in list(self.facts.values()):
+            if isinstance(f, CostoTotalComida):
+                self.modify(f, importe=float(f.get("importe") or 0) - costo_comp)
         self.declare(AjustePresupuestario(
             modificaciones=f"Se propone retirar {etiqueta_legible} (-{costo_comp}). Nuevo total: {nuevo_total}",
         ))
@@ -1554,7 +1557,8 @@ class ReglasContratacion:
     # R40: Congelamiento de precio (requiere propuesta aceptada + 1 mes de anticipación)
     @Rule(
         EstadoProceso(propuesta_aceptada=True),
-        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses & TEST(lambda m: m >= 1)),
+        CongelamientoPrecio(acordado=True, meses_anticipacion=MATCH.meses),
+        TEST(lambda meses: meses >= 1),
         salience=10,
     )
     def R40_congelamiento_precio(self):
@@ -1590,8 +1594,9 @@ class ReglasContratacion:
     @Rule(
         ModificacionContratacion(
             tipo_modificacion=L("menu") | L("bebidas"),
-            dias_antes_evento=MATCH.dias & TEST(lambda d: d < 30),
+            dias_antes_evento=MATCH.dias,
         ),
+        TEST(lambda dias: dias < 30),
         salience=30,
     )
     def R42_recargo_modificacion(self, dias):
