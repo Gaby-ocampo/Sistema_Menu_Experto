@@ -15,6 +15,7 @@ import collections.abc
 import csv
 import math
 import unicodedata
+import sys
 from pathlib import Path
 
 for attr in ("Mapping", "MutableMapping", "Sequence", "Set", "Iterable"):
@@ -22,10 +23,13 @@ for attr in ("Mapping", "MutableMapping", "Sequence", "Set", "Iterable"):
         setattr(collections, attr, getattr(collections.abc, attr))
 from experta import AS, DefFacts, Fact, KnowledgeEngine, L, MATCH, NOT, OR, Rule, TEST
 
-try:
-    RUTA_MENU_CATERING = Path(__file__).resolve().with_name("menu_catering.csv")
-except NameError:
-    RUTA_MENU_CATERING = Path.cwd() / "menu_catering.csv"
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    RUTA_MENU_CATERING = Path(sys._MEIPASS) / "menu_catering.csv"
+else:
+    try:
+        RUTA_MENU_CATERING = Path(__file__).resolve().with_name("menu_catering.csv")
+    except NameError:
+        RUTA_MENU_CATERING = Path.cwd() / "menu_catering.csv"
 
 BEBIDAS_ALCOHOLICAS = {"vino", "vino 3/4", "sidra", "fernet branca"}
 EVENTOS_SIN_ALCOHOL = {"fiesta_15", "fiesta_18", "cumple_infantil", "egresados"}
