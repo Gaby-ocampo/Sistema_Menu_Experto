@@ -1100,6 +1100,8 @@ class ReglasAjusteYPropuesta:
         PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
         TEST(lambda total, disponible: total > disponible),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(EstadoProceso(ajuste_presupuestario=True)),
     )
     def R29_iniciar_ajuste(self):
@@ -1111,6 +1113,8 @@ class ReglasAjusteYPropuesta:
     # R30: Ajuste activo + hay recepción entonces retirar recepcion y actualizar presupuesto
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         AS.rec << RecepcionSeleccionada(costo=MATCH.c_rec),
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
         PresupuestoCliente(disponible=MATCH.disponible),
@@ -1122,6 +1126,8 @@ class ReglasAjusteYPropuesta:
     # R31: Ajuste activo + sin recepción + hay entrada entonces retirar entrada y actualizar presupuesto
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(RecepcionSeleccionada()),
         AS.ent << EntradaSeleccionada(costo=MATCH.c_ent),
         AS.pres << PresupuestoTotalEstimado(importe=MATCH.total),
@@ -1134,6 +1140,8 @@ class ReglasAjusteYPropuesta:
     # R32: Ajuste activo + sin recepción ni entrada entonces retirar mesa dulce
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         AS.mesa << MesaDulceSeleccionada(costo=MATCH.c_mesa),
@@ -1147,6 +1155,8 @@ class ReglasAjusteYPropuesta:
     # R32 (cont.): Ajuste activo + sin recepción, entrada ni mesa dulce entonces retirar pata flambeada
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         NOT(MesaDulceSeleccionada()),
@@ -1161,6 +1171,8 @@ class ReglasAjusteYPropuesta:
     # R32b: Si sigue excedido y la bebida es "libre" entonces pasar a "por_cantidad"
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         NOT(MesaDulceSeleccionada()),
@@ -1189,6 +1201,8 @@ class ReglasAjusteYPropuesta:
     # R32c: Caso final sin salida entonces avisar al cliente y proponer cambiar plato principal
     @Rule(
         EstadoProceso(ajuste_presupuestario=True),
+        NOT(RespuestaCliente(acepta=True)),
+        NOT(EstadoProceso(edicion_cliente=True)),
         NOT(RecepcionSeleccionada()),
         NOT(EntradaSeleccionada()),
         NOT(MesaDulceSeleccionada()),
@@ -1238,6 +1252,38 @@ class ReglasAjusteYPropuesta:
             presupuesto_total=total,
             presentada=True,
             aceptada=False,
+        ))
+
+    # R33_exceso_aceptado: Si el presupuesto supera al disponible pero el cliente ACEPTA, generar PropuestaFinal aceptada
+    @Rule(
+        RespuestaCliente(acepta=True),
+        PresupuestoTotalEstimado(importe=MATCH.total),
+        PresupuestoCliente(disponible=MATCH.disponible),
+        TEST(lambda total, disponible: total > disponible),
+        EstadoValidacionAlimentaria(valido=True),
+        SolicitudServicios(servicio_comida=MATCH.srv_comida, servicio_bebidas=MATCH.srv_bebidas),
+        CostoBebidas(importe=MATCH.c_bebidas),
+        NOT(PropuestaFinal()),
+        salience=15,
+    )
+    def R33_propuesta_final_con_exceso_aceptado(self, total, disponible, srv_comida, srv_bebidas, c_bebidas):
+        prop_fact = next(
+            (f for f in self.facts.values() if isinstance(f, PropuestaCateringSeleccionada)),
+            None,
+        )
+        prop_txt = f"Propuesta '{prop_fact.get('propuesta')}'" if prop_fact else "Menu"
+        excedente = round(float(total) - float(disponible), 2)
+        self.declare(EstadoValidacionPresupuestaria(valido=True))
+        self.declare(PropuestaFinal(
+            menu_recomendado=f"{prop_txt} (menu_catering.csv) con excedente de ${excedente} aceptado por el cliente",
+            servicio_comida="Incluido" if srv_comida else "No solicitado",
+            servicio_bebidas="Incluido" if srv_bebidas else "No solicitado",
+            presupuesto_menu=total - c_bebidas,
+            presupuesto_bebidas=c_bebidas,
+            presupuesto_total=total,
+            excedente_aceptado=excedente,
+            presentada=True,
+            aceptada=True,
         ))
 
 
@@ -1425,21 +1471,27 @@ class ReglasContratacion:
                 else:
                     self.modify(hecho, presupuesto_bebidas=nuevo_costo_beb, presupuesto_total=total_nuevo)
 
-    # R33b: Registrar aceptación del cliente sobre la propuesta presentada y validada
+    # R33b: Registrar aceptación del cliente sobre la propuesta presentada
+    # (incluyendo propuestas cuyo presupuesto supere el presupuesto inicial del cliente)
     @Rule(
-        AS.prop << PropuestaFinal(presentada=True, aceptada=False),
-        EstadoValidacionPresupuestaria(valido=True),
         RespuestaCliente(acepta=True),
-        NOT(EstadoProceso(propuesta_rechazada=True)),
+        NOT(EstadoProceso(propuesta_aceptada=True)),
+        salience=20,
     )
-    def R33b_registrar_aceptacion(self, prop):
-        self.modify(prop, aceptada=True)
-        self.declare(EstadoProceso(propuesta_aceptada=True))
+    def R33b_registrar_aceptacion(self):
+        for est in list(self.facts.values()):
+            if isinstance(est, EstadoProceso) and est.get("propuesta_rechazada"):
+                self.retract(est)
+        for prop in list(self.facts.values()):
+            if isinstance(prop, PropuestaFinal) and not prop.get("aceptada"):
+                self.modify(prop, aceptada=True)
+        self.declare(EstadoProceso(propuesta_aceptada=True, propuesta_rechazada=False))
 
     # R33c: Registrar rechazo del cliente sin disparar confirmacion de presupuesto ni reserva
     @Rule(
-        PropuestaFinal(presentada=True, aceptada=False),
         RespuestaCliente(acepta=False),
+        PropuestaCateringSeleccionada(),
+        NOT(PropuestaFinal(aceptada=True)),
         NOT(EstadoProceso(propuesta_rechazada=True)),
     )
     def R33c_registrar_rechazo(self):
@@ -1564,6 +1616,12 @@ class ReglasContratacion:
         salience=15,
     )
     def R33f_aplicar_reemplazo_etiqueta(self, est_rech, resp, sol, etiq, elegida, propuesta, invitados):
+        # Desde que el cliente edita la propuesta, el motor deja de recortar componentes por presupuesto
+        # (R29-R32c): lo que el cliente elige no se borra solo. Si hay exceso, lo decide el cliente
+        # aceptandolo (R33_exceso_aceptado / R41c).
+        if not any(isinstance(f, EstadoProceso) and f.get("edicion_cliente") for f in self.facts.values()):
+            self.declare(EstadoProceso(edicion_cliente=True))
+
         resuelto = _resolver_etiqueta_componente(etiq, propuesta)
         opcion = str(elegida).strip()
         if resuelto:
@@ -1630,6 +1688,10 @@ class ReglasContratacion:
                     self.modify(hecho_comp, descripcion=f"{opcion} (elegido por el cliente)", costo=nuevo_costo)
                     if delta != 0:
                         self._actualizar_totales_con_delta(delta)
+                else:
+                    # El componente habia sido retirado (p.ej. recorte presupuestario): se reincorpora.
+                    self.declare(cls_fact(descripcion=f"{opcion} (elegido por el cliente)", costo=nuevo_costo))
+                    self._actualizar_totales_con_delta(nuevo_costo)
 
             self.declare(AjustePresupuestario(
                 modificaciones=f"Cliente reemplazó '{comp_logico}' por: {opcion}",
@@ -1663,27 +1725,57 @@ class ReglasContratacion:
             accion_contratacion="proceder con el adelanto por congelamiento de precio",
         ))
 
-    # R41: Guardar la fecha SOLO si la propuesta fue aceptada Y hay seña o pago confirmado
+    # R41: Guardar la fecha si la propuesta fue aceptada Y hay seña o pago confirmado (dentro del presupuesto inicial)
     @Rule(
         EstadoProceso(propuesta_aceptada=True),
-        PropuestaFinal(presupuesto_total=MATCH.total),
+        PresupuestoTotalEstimado(importe=MATCH.total),
+        PresupuestoCliente(disponible=MATCH.disponible),
+        TEST(lambda total, disponible: total <= disponible),
         EstadoPago(estado=L("adelanto_realizado") | L("pago_confirmado")),
+        NOT(EstadoProceso(fecha_reservada=True)),
     )
     def R41_confirmar_pago_y_fecha(self, total):
         self.declare(EstadoProceso(
             fecha_reservada=True,
+            confirmacion_pago=True,
             accion_contratacion=f"seña/pago confirmado sobre ${total}: fecha del evento guardada",
+        ))
+
+    # R41c: Guardar la fecha y confirmar pago si el cliente ACEPTA aun sabiendo que el presupuesto es mayor al inicial
+    @Rule(
+        EstadoProceso(propuesta_aceptada=True),
+        RespuestaCliente(acepta=True),
+        PresupuestoTotalEstimado(importe=MATCH.total),
+        PresupuestoCliente(disponible=MATCH.disponible),
+        TEST(lambda total, disponible: total > disponible),
+        EstadoPago(estado=L("adelanto_realizado") | L("pago_confirmado")),
+        NOT(EstadoProceso(fecha_reservada=True)),
+        salience=5,
+    )
+    def R41c_confirmar_pago_y_fecha_con_exceso_aceptado(self, total, disponible):
+        excedente = round(float(total) - float(disponible), 2)
+        self.declare(EstadoValidacionPresupuestaria(valido=True))
+        self.declare(EstadoProceso(
+            fecha_reservada=True,
+            confirmacion_pago=True,
+            exceso_presupuestario_aceptado=True,
+            accion_contratacion=(
+                f"presupuesto mayor al inicial (${total} vs ${disponible}, excedente ${excedente}) "
+                f"aceptado por el cliente: pago confirmado y fecha guardada"
+            ),
         ))
 
     # R41b: Si acepto pero el pago sigue pendiente entonces NO reservar fecha aun
     @Rule(
         EstadoProceso(propuesta_aceptada=True),
-        PropuestaFinal(presupuesto_total=MATCH.total),
+        PresupuestoTotalEstimado(importe=MATCH.total),
         EstadoPago(estado="pendiente"),
+        NOT(EstadoProceso(fecha_reservada=True)),
     )
     def R41b_esperando_sena(self, total):
         self.declare(EstadoProceso(
             fecha_reservada=False,
+            confirmacion_pago=False,
             accion_contratacion=f"propuesta aceptada (${total}), pero falta la seña: fecha aun no reservada",
         ))
 
@@ -1734,6 +1826,11 @@ class MotorMenu(
         self._traza_detallada: list[dict] = []
         self._traza_activaciones: list[dict] = []
         self._accion_actual_registro: list[dict] | None = None
+        self._etapa_traza: str = "Inferencia inicial"
+
+    def iniciar_etapa(self, nombre: str):
+        """Rotula las reglas que se disparen a partir de ahora (la traza se acumula entre ejecuciones)."""
+        self._etapa_traza = nombre
 
     def reset(self, *args, **kwargs):
         super().reset(*args, **kwargs)
@@ -1741,6 +1838,7 @@ class MotorMenu(
         self._traza_detallada = []
         self._traza_activaciones = []
         self._accion_actual_registro = None
+        self._etapa_traza = "Inferencia inicial"
 
     def _modulo_de_regla(self, rule_name: str) -> str:
         for cls, etiqueta in self._MAPA_MODULOS:
@@ -1780,10 +1878,9 @@ class MotorMenu(
         return super().retract(idx_or_declared_fact)
 
     def run(self, *args, **kwargs):
-        """Ejecuta el motor capturando cada regla disparada en self._traza_reglas, self._traza_detallada y self._traza_activaciones."""
-        self._traza_reglas = []
-        self._traza_detallada = []
-        self._traza_activaciones = []
+        """Ejecuta el motor capturando cada regla disparada en self._traza_reglas, self._traza_detallada y self._traza_activaciones.
+        La traza NO se borra entre ejecuciones: cada nueva ejecucion (re-inferencia, aceptacion, contratacion)
+        agrega sus reglas a continuacion, rotuladas con la etapa vigente (ver iniciar_etapa). Solo reset() la limpia."""
         agenda = self.agenda
         orig_get_next = agenda.get_next
 
@@ -1824,6 +1921,7 @@ class MotorMenu(
                 self._accion_actual_registro = acciones_regla
                 registro_activacion = {
                     "orden": orden,
+                    "etapa": self._etapa_traza,
                     "regla": rule_name,
                     "modulo": self._modulo_de_regla(rule_name),
                     "contexto": ctx_items,

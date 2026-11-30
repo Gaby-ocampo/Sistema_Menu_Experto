@@ -1,6 +1,7 @@
 import sys
 import tempfile
 from datetime import date, datetime
+from html import escape as _escapar_html
 from pathlib import Path
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
@@ -418,6 +419,7 @@ class VentanaSistemaExperto(QMainWindow):
         self._overrides_componentes: dict[str, str] = {}
         self._quitar_componentes: set[str] = set()
         self._bebidas_seleccionadas: list[str] = []
+        self._nro_reinferencia: int = 0
 
         self._aplicar_estilos_accesibles()
         self._construir_ui()
@@ -929,7 +931,6 @@ class VentanaSistemaExperto(QMainWindow):
 
         self.rb_rechazar_p3 = QPushButton("✕  Rechazar y modificar")
         self.rb_rechazar_p3.setCheckable(True)
-        self.rb_rechazar_p3.setChecked(True)
         self.rb_rechazar_p3.setCursor(Qt.CursorShape.PointingHandCursor)
         self.rb_rechazar_p3.setStyleSheet("""
             QPushButton {
@@ -954,6 +955,7 @@ class VentanaSistemaExperto(QMainWindow):
         self._grp_decision_p3.addButton(self.rb_aceptar_p3)
         self._grp_decision_p3.addButton(self.rb_rechazar_p3)
         self.rb_aceptar_p3.toggled.connect(self._on_decision_propuesta_cambiada)
+        self.rb_rechazar_p3.toggled.connect(self._on_rechazo_toggled)
         fila_decision.addWidget(self.rb_aceptar_p3)
         fila_decision.addWidget(self.rb_rechazar_p3)
         lay_conf.addLayout(fila_decision)
@@ -1011,6 +1013,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.btn_aplicar_cambios.clicked.connect(self.confirmar_actualizacion_y_reinferir)
         lay_mod.addRow(self.btn_aplicar_cambios)
 
+        self.grp_modificacion.setVisible(False)  # se despliega recién al rechazar la propuesta
         lay.addWidget(self.grp_modificacion)
         return w
 
@@ -1097,13 +1100,25 @@ class VentanaSistemaExperto(QMainWindow):
             self._lay_bebidas_multi.addWidget(chk)
 
     def _on_decision_propuesta_cambiada(self, acepta_marcado: bool):
+        """Se llama al (des)marcar 'Aceptar'. Solo actúa al marcarlo; el rechazo lo maneja _on_rechazo_toggled."""
         if acepta_marcado:
             self.grp_modificacion.setVisible(False)
             self._aplicar_aceptacion_en_motores(acepta=True)
             self.ir_a_paso(3)
-        else:
+
+    def _on_rechazo_toggled(self, rechazo_marcado: bool):
+        """Al rechazar la propuesta recién se despliega el panel de componentes a modificar."""
+        if rechazo_marcado:
             self.grp_modificacion.setVisible(True)
             self._aplicar_aceptacion_en_motores(acepta=False)
+
+    def _resetear_decision_p3(self):
+        """Deja 'Aceptar' y 'Rechazar' sin seleccionar (ambos grises) y oculta el panel de modificación."""
+        self._grp_decision_p3.setExclusive(False)
+        self.rb_aceptar_p3.setChecked(False)
+        self.rb_rechazar_p3.setChecked(False)
+        self._grp_decision_p3.setExclusive(True)
+        self.grp_modificacion.setVisible(False)
 
     def _on_servicio_completo_toggled(self, checked: bool):
         if checked:
@@ -1345,6 +1360,7 @@ class VentanaSistemaExperto(QMainWindow):
         self._overrides_componentes.clear()
         self._quitar_componentes.clear()
         self._bebidas_seleccionadas.clear()
+        self._nro_reinferencia = 0
 
     def cargar_caso_base(self):
         self._resetear_protecciones_usuario()
@@ -1367,8 +1383,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.chk_lactosa.setChecked(True)
         self.cmb_mod_bebidas.setCurrentText("libre")
         self.cmb_pref_bebidas.setCurrentIndex(0)
-        self.rb_rechazar_p3.setChecked(True)
-        self.grp_modificacion.setVisible(True)
+        self._resetear_decision_p3()
         self.chk_congelar.setChecked(False)
         self.cmb_estado_pago.setCurrentIndex(0)
         self._poblar_checkboxes_bebidas([])
@@ -1410,10 +1425,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.cmb_mod_bebidas.setCurrentIndex(0)
         self.cmb_pref_bebidas.setCurrentIndex(0)
 
-        self.rb_rechazar_p3.blockSignals(True)
-        self.rb_rechazar_p3.setChecked(True)
-        self.rb_rechazar_p3.blockSignals(False)
-        self.grp_modificacion.setVisible(True)
+        self._resetear_decision_p3()
         for cmb in self._cmb_componentes.values():
             cmb.blockSignals(True)
             cmb.clear()
@@ -1602,8 +1614,7 @@ class VentanaSistemaExperto(QMainWindow):
                 self._actualizar_desplegables_modificacion(hechos)
 
             if ir_paso3:
-                self.rb_rechazar_p3.setChecked(True)
-                self.grp_modificacion.setVisible(True)
+                self._resetear_decision_p3()
                 self.ir_a_paso(2)
 
         except Exception as exc:
@@ -1668,7 +1679,8 @@ class VentanaSistemaExperto(QMainWindow):
                 cls_fact = mapa_clases.get(etiqueta)
                 actual_fact = next((f for f in motor_ref.facts.values() if isinstance(f, cls_fact)), None) if cls_fact else None
                 actual_desc = (actual_fact.get("descripcion") or "") if actual_fact else ""
-                if seleccion != actual_desc:
+                actual_base = actual_desc.replace(" (elegido por el cliente)", "")
+                if seleccion not in (actual_desc, actual_base):
                     self._overrides_componentes[etiqueta] = seleccion
                     cambios_etiqueta.append((etiqueta, seleccion))
 
@@ -1688,7 +1700,16 @@ class VentanaSistemaExperto(QMainWindow):
             self._bebidas_seleccionadas = bebidas_marcadas
             cambios_etiqueta.append(("bebida", ", ".join(bebidas_marcadas)))
 
+        etapa_reinferencia = ""
+        if cambios_etiqueta:
+            self._nro_reinferencia += 1
+            etapa_reinferencia = (
+                f"Re-inferencia #{self._nro_reinferencia} · cambios del cliente: "
+                + ", ".join(f"{e} → {o}" for e, o in cambios_etiqueta)
+            )
         for motor in motores_objetivo:
+            if etapa_reinferencia:
+                motor.iniciar_etapa(etapa_reinferencia)
             for etiq, opc in cambios_etiqueta:
                 self._ejecutar_cambio_etiqueta_en_motor(motor, etiq, opc)
             if self._quitar_componentes:
@@ -1700,11 +1721,51 @@ class VentanaSistemaExperto(QMainWindow):
             self._mostrar_resultados(self._ultimo_motor, list(self._ultimo_motor.facts.values()))
         self._actualizar_desplegables_modificacion(list(self._ultimo_motor.facts.values()))
 
-        QMessageBox.information(
-            self,
-            "Modificación aplicada",
-            "Se aplicaron los cambios mediante las reglas del motor (R33e/R33f).",
-        )
+        self.tabs.setCurrentIndex(0)  # volver al "Resumen de Propuesta" para ver la propuesta actualizada
+        no_aplicados = sorted({
+            etiq for m in motores_objetivo for etiq in self._cambios_no_aplicados(m, cambios_etiqueta)
+        })
+        if no_aplicados:
+            QMessageBox.warning(
+                self,
+                "Cambios sin aplicar",
+                "El motor no pudo aplicar el cambio en: " + ", ".join(no_aplicados)
+                + ".\nRevisá la pestaña 'Reglas Disparadas'.",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Modificación aplicada",
+                "Se aplicaron los cambios mediante las reglas del motor (R33e/R33f).",
+            )
+
+    def _cambios_no_aplicados(self, motor: MotorMenu, cambios: list[tuple[str, str]]) -> list[str]:
+        """Devuelve las etiquetas cuyo cambio NO quedó reflejado en los hechos del motor."""
+        clases = {
+            "Recepción": RecepcionSeleccionada,
+            "Entrada": EntradaSeleccionada,
+            "Plato Principal": PlatoPrincipalSeleccionado,
+            "Postre": PostreSeleccionado,
+            "Mesa Dulce": MesaDulceSeleccionada,
+            "Pata Flambeada": PataFlambeadaSeleccionada,
+        }
+        faltan: list[str] = []
+        for etiqueta, opcion in cambios:
+            if etiqueta == "bebida":
+                ok = any(
+                    isinstance(f, BebidasSeleccionadas)
+                    and "elegidas por el cliente" in (f.get("detalle") or "").lower()
+                    for f in motor.facts.values()
+                )
+            else:
+                cls_fact = clases.get(etiqueta)
+                ok = bool(cls_fact) and any(
+                    isinstance(f, cls_fact) and (f.get("descripcion") or "").startswith(opcion)
+                    for f in motor.facts.values()
+                )
+            if not ok:
+                faltan.append(etiqueta)
+        return faltan
 
     def _aplicar_aceptacion_en_motores(self, acepta: bool):
         motores_objetivo = (
@@ -1720,6 +1781,9 @@ class VentanaSistemaExperto(QMainWindow):
                     motor.retract(f)
                 elif isinstance(f, EstadoProceso) and f.get("propuesta_rechazada") is True:
                     motor.retract(f)
+            motor.iniciar_etapa(
+                "Decisión del cliente: propuesta aceptada" if acepta else "Decisión del cliente: propuesta rechazada"
+            )
             motor.declare(RespuestaCliente(acepta=acepta))
             motor.run()
 
@@ -1754,6 +1818,7 @@ class VentanaSistemaExperto(QMainWindow):
                     motor.retract(f)
                 elif isinstance(f, EstadoProceso) and f.get("propuesta_rechazada") is True:
                     motor.retract(f)
+            motor.iniciar_etapa("Contratación (Paso 4)")
             motor.declare(RespuestaCliente(acepta=acepta))
             if congelar:
                 motor.declare(CongelamientoPrecio(acordado=True, meses_anticipacion=max(1, dias_antes // 30)))
@@ -2011,6 +2076,9 @@ class VentanaSistemaExperto(QMainWindow):
             titulo_secundario=titulo_secundario,
         )
         self.txt_reglas_disparadas.setHtml(html_doc)
+        # Si hubo re-inferencias, llevar la vista a la última etapa (las anteriores quedan más arriba)
+        if len({x.get("etapa") for x in getattr(motor, "_traza_activaciones", [])}) > 1:
+            self.txt_reglas_disparadas.scrollToAnchor("ultima_etapa")
 
     def _generar_html_reglas_disparadas(
         self,
@@ -2038,12 +2106,31 @@ class VentanaSistemaExperto(QMainWindow):
                 )
                 return "".join(bloque_html)
 
+            etapas_seq: list[str] = []
+            for a_ in activaciones:
+                e_ = a_.get("etapa") or "Inferencia inicial"
+                if not etapas_seq or etapas_seq[-1] != e_:
+                    etapas_seq.append(e_)
+
             bloque_html.append(
                 f"<p style='color: #475569; font-size: 13px; margin-bottom: 12px;'>"
-                f"Total de reglas ejecutadas en la inferencia: <b>{len(activaciones)}</b></p>"
+                f"Total de reglas ejecutadas: <b>{len(activaciones)}</b> en <b>{len(etapas_seq)}</b> etapa(s). "
+                f"Las reglas de cada re-inferencia se agregan a continuación de las anteriores.</p>"
             )
 
+            n_etapa = 0
+            etapa_previa = None
             for act in activaciones:
+                etapa = act.get("etapa") or "Inferencia inicial"
+                if etapa != etapa_previa:
+                    etapa_previa = etapa
+                    n_etapa += 1
+                    ancla = "<a name='ultima_etapa'></a>" if (m is motor and n_etapa == len(etapas_seq)) else ""
+                    bloque_html.append(
+                        f"{ancla}<h3 style='color: #0f766e; font-size: 14px; background: #ecfeff; "
+                        f"border: 1px solid #99f6e4; border-radius: 6px; padding: 6px 10px; "
+                        f"margin: 16px 0 10px 0;'>Etapa {n_etapa} — {_escapar_html(etapa)}</h3>"
+                    )
                 num = act.get("orden", 1)
                 regla = act.get("regla", "Regla")
                 modulo = act.get("modulo", "General")
