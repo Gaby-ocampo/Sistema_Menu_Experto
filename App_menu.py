@@ -682,8 +682,8 @@ class VentanaSistemaExperto(QMainWindow):
             barra_top.addWidget(b)
         layout_principal.addLayout(barra_top)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        layout_principal.addWidget(splitter)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        layout_principal.addWidget(self.splitter)
 
         # ── Panel izquierdo (asistente por pasos) ──
         panel_izq = QWidget()
@@ -820,7 +820,11 @@ class VentanaSistemaExperto(QMainWindow):
 
         # ── Paso 3: Aceptar o Rechazar Propuesta ──
         self._widget_paso3 = self._crear_paso3()
-        self.stack_pasos.addWidget(envolver_scroll(self._widget_paso3))
+        # Paso 3 necesita su propio scroll sin addStretch para que grp_modificacion sea visible
+        sc_paso3 = QScrollArea()
+        sc_paso3.setWidgetResizable(True)
+        sc_paso3.setWidget(self._widget_paso3)
+        self.stack_pasos.addWidget(sc_paso3)
 
         # ── Paso 4: Contratación ──
         self._widget_paso4 = self._crear_paso4()
@@ -867,7 +871,7 @@ class VentanaSistemaExperto(QMainWindow):
         nav_pasos.addWidget(self.btn_evaluar)
 
         layout_izq.addLayout(nav_pasos)
-        splitter.addWidget(panel_izq)
+        self.splitter.addWidget(panel_izq)
 
         # ── Panel derecho (resultados y trazabilidad) ──
         self.tabs = QTabWidget()
@@ -879,8 +883,8 @@ class VentanaSistemaExperto(QMainWindow):
 
         self.tabs.addTab(self.txt_resumen, "Resumen de Propuesta")
         self.tabs.addTab(self.txt_reglas_disparadas, "Reglas Disparadas")
-        splitter.addWidget(self.tabs)
-        splitter.setSizes([560, 820])
+        self.splitter.addWidget(self.tabs)
+        self.splitter.setSizes([560, 820])
 
         self._actualizar_campos_diferenciados(self.cmb_modalidad_menu.currentText())
         self.ir_a_paso(0)
@@ -1015,6 +1019,7 @@ class VentanaSistemaExperto(QMainWindow):
 
         self.grp_modificacion.setVisible(False)  # se despliega recién al rechazar la propuesta
         lay.addWidget(self.grp_modificacion)
+        lay.addStretch()
         return w
 
     def _crear_paso4(self) -> QWidget:
@@ -1103,6 +1108,7 @@ class VentanaSistemaExperto(QMainWindow):
         """Se llama al (des)marcar 'Aceptar'. Solo actúa al marcarlo; el rechazo lo maneja _on_rechazo_toggled."""
         if acepta_marcado:
             self.grp_modificacion.setVisible(False)
+            self.splitter.setSizes([560, 820])
             self._aplicar_aceptacion_en_motores(acepta=True)
             self.ir_a_paso(3)
 
@@ -1111,6 +1117,8 @@ class VentanaSistemaExperto(QMainWindow):
         if rechazo_marcado:
             self.grp_modificacion.setVisible(True)
             self._aplicar_aceptacion_en_motores(acepta=False)
+            # Dar más espacio al panel izquierdo para que el formulario de rechazo sea visible
+            self.splitter.setSizes([750, 630])
 
     def _resetear_decision_p3(self):
         """Deja 'Aceptar' y 'Rechazar' sin seleccionar (ambos grises) y oculta el panel de modificación."""
@@ -1119,6 +1127,7 @@ class VentanaSistemaExperto(QMainWindow):
         self.rb_rechazar_p3.setChecked(False)
         self._grp_decision_p3.setExclusive(True)
         self.grp_modificacion.setVisible(False)
+        self.splitter.setSizes([560, 820])
 
     def _on_servicio_completo_toggled(self, checked: bool):
         if checked:
