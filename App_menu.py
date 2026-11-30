@@ -3,10 +3,11 @@ import tempfile
 from datetime import date, datetime
 from html import escape as _escapar_html
 from pathlib import Path
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -27,8 +28,12 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QScrollArea,
     QSpinBox,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QTabWidget,
     QTextBrowser,
     QTextEdit,
@@ -116,6 +121,81 @@ def _aplicar_tema_blanco_estatico(app: QApplication | None = None):
     paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, deshabilitado)
     paleta.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, deshabilitado)
     instancia.setPalette(paleta)
+
+
+# ─────────────────────────────────────────────────────────────
+#  Widgets adaptables (Paso 3)
+# ─────────────────────────────────────────────────────────────
+
+class _ComboAdaptable(QComboBox):
+    """ComboBox que se achica con el panel; la lista y el tooltip muestran el texto completo."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(10)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def showPopup(self):
+        ancho = self.view().sizeHintForColumn(0) + 40
+        self.view().setMinimumWidth(max(self.width(), ancho))
+        super().showPopup()
+
+    def event(self, evento):
+        if evento.type() == QEvent.Type.ToolTip:
+            self.setToolTip(self.currentText())
+        return super().event(evento)
+
+
+class _CheckBoxAdaptable(QCheckBox):
+    """CheckBox que recorta con '…' los textos largos; text() sigue devolviendo el texto completo."""
+
+    def __init__(self, texto: str, parent=None):
+        super().__init__(texto, parent)
+        self.setToolTip(texto)
+
+    def minimumSizeHint(self):
+        return QSize(60, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        opcion = QStyleOptionButton()
+        self.initStyleOption(opcion)
+        area = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opcion, self)
+        opcion.text = self.fontMetrics().elidedText(
+            opcion.text, Qt.TextElideMode.ElideRight, area.width()
+        )
+        QStylePainter(self).drawControl(QStyle.ControlElement.CE_CheckBox, opcion)
+
+
+class _FilaBotonesAdaptable(QWidget):
+    """Muestra los botones lado a lado y los apila cuando no entran a lo ancho."""
+
+    def __init__(self, botones: list[QPushButton], parent=None):
+        super().__init__(parent)
+        self._botones = botones
+        self._layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        for boton in botones:
+            self._layout.addWidget(boton)
+
+    def minimumSizeHint(self):
+        ancho = max(b.sizeHint().width() for b in self._botones)
+        return QSize(ancho, self._layout.minimumSize().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        apilar = event.size().width() < sum(b.sizeHint().width() for b in self._botones)
+        direccion = QBoxLayout.Direction.TopToBottom if apilar else QBoxLayout.Direction.LeftToRight
+        if self._layout.direction() == direccion:
+            return
+        self._layout.setDirection(direccion)
+        self._layout.setSpacing(6 if apilar else 0)
+        for boton in self._botones:
+            boton.setProperty("apilado", apilar)
+            boton.style().unpolish(boton)
+            boton.style().polish(boton)
+        self.updateGeometry()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -902,8 +982,6 @@ class VentanaSistemaExperto(QMainWindow):
         self.lbl_instruccion_p3.setStyleSheet("color: #0f172a; font-weight: bold;")
         lay_conf.addWidget(self.lbl_instruccion_p3)
 
-        fila_decision = QHBoxLayout()
-        fila_decision.setSpacing(0)
         self._grp_decision_p3 = QButtonGroup(self)
         self._grp_decision_p3.setExclusive(True)
 
@@ -927,6 +1005,7 @@ class VentanaSistemaExperto(QMainWindow):
                 color: #ffffff;
                 border-color: #15803d;
             }
+            QPushButton[apilado="true"] { border-radius: 6px; }
         """)
 
         self.rb_rechazar_p3 = QPushButton("✕  Rechazar y modificar")
@@ -950,21 +1029,22 @@ class VentanaSistemaExperto(QMainWindow):
                 color: #ffffff;
                 border-color: #b91c1c;
             }
+            QPushButton[apilado="true"] { border-radius: 6px; border-left: 1px solid #cbd5e1; }
         """)
 
         self._grp_decision_p3.addButton(self.rb_aceptar_p3)
         self._grp_decision_p3.addButton(self.rb_rechazar_p3)
         self.rb_aceptar_p3.toggled.connect(self._on_decision_propuesta_cambiada)
         self.rb_rechazar_p3.toggled.connect(self._on_rechazo_toggled)
-        fila_decision.addWidget(self.rb_aceptar_p3)
-        fila_decision.addWidget(self.rb_rechazar_p3)
-        lay_conf.addLayout(fila_decision)
+        lay_conf.addWidget(_FilaBotonesAdaptable([self.rb_aceptar_p3, self.rb_rechazar_p3]))
         lay.addWidget(grp_conf)
 
         # Panel de modificación cuando se rechaza
-        self.grp_modificacion = QGroupBox("Modificar Componentes y Bebidas (Rechazo)")
+        self.grp_modificacion = QGroupBox("Modificar propuesta (Rechazo)")
         lay_mod = QFormLayout(self.grp_modificacion)
         lay_mod.setVerticalSpacing(10)
+        lay_mod.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        lay_mod.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self.lbl_aviso_modif = QLabel(
             "Elegí nuevas opciones o '— Quitar componente —'. Al confirmar, se re-ejecutará "
@@ -982,7 +1062,7 @@ class VentanaSistemaExperto(QMainWindow):
             "Recepción", "Entrada", "Plato Principal",
             "Postre", "Mesa Dulce", "Pata Flambeada",
         ]:
-            cmb = QComboBox()
+            cmb = _ComboAdaptable()
             cmb.addItem("(ejecutar inferencia primero)")
             self._cmb_componentes[etiqueta] = cmb
             lay_mod.addRow(f"{etiqueta}:", cmb)
@@ -1010,6 +1090,7 @@ class VentanaSistemaExperto(QMainWindow):
             QPushButton:hover { background-color: #b45309; }
             QPushButton:pressed { background-color: #92400e; }
         """)
+        self.btn_aplicar_cambios.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.btn_aplicar_cambios.clicked.connect(self.confirmar_actualizacion_y_reinferir)
         lay_mod.addRow(self.btn_aplicar_cambios)
 
@@ -1088,13 +1169,13 @@ class VentanaSistemaExperto(QMainWindow):
             opciones_limpias.append(texto)
 
         if not opciones_limpias:
-            chk_vacio = QCheckBox("(sin bebidas deducidas por el motor)")
+            chk_vacio = _CheckBoxAdaptable("(sin bebidas deducidas por el motor)")
             chk_vacio.setEnabled(False)
             self._lay_bebidas_multi.addWidget(chk_vacio)
             return
 
         for texto in opciones_limpias:
-            chk = QCheckBox(texto)
+            chk = _CheckBoxAdaptable(texto)
             chk.setChecked(texto.lower() in marcadas)
             self._chk_bebidas_multi.append(chk)
             self._lay_bebidas_multi.addWidget(chk)
